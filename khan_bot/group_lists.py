@@ -1,0 +1,135 @@
+"""Live admin roster and bot-managed ban, mute and honorary/special rosters.
+
+Telegram's Bot API cannot enumerate every banned/restricted member. We record only
+successful actions performed by this bot from the installation of this update.
+"""
+from __future__ import annotations
+
+import time
+import logging
+from telegram.error import TelegramError
+
+log = logging.getLogger("khan_bot.group_lists")
+
+
+class GroupLists:
+    def __init__(self, store):
+        self.db = store.db
+
+    def save_action(self, chat_id, user_id, action, by_user, *, expires_at=0):
+        now = int(time.time())
+        self.db.execute(
+            "INSERT INTO group_actions(chat_id,user_id,action,expires_at,by_user,updated_at) "
+            "VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id,user_id,action) DO UPDATE SET "
+            "expires_at=excluded.expires_at,by_user=excluded.by_user,updated_at=excluded.updated_at",
+            (chat_id, user_id, action, expires_at, by_user, now))
+
+    def remove_action(self, chat_id, user_id, action):
+        self.db.execute("DELETE FROM group_actions WHERE chat_id=? AND user_id=? AND action=?",
+                        (chat_id, user_id, action))
+
+    def _display(self, chat_id, user_id):
+        p = self.db.one("SELECT name FROM member_profiles WHERE chat_id=? AND user_id=?",
+                        (chat_id, user_id))
+        name = (p["name"] if p else "") or "کاربر"
+        # Avoid newlines or huge user-controlled display names.
+        name = " ".join(name.split())[:55]
+        return f"{name} — {user_id}"
+
+    async def admins(self, update, ctx):
+        chat_id = update.effective_chat.id
+        try:
+            admins = await ctx.bot.get_chat_administrators(chat_id)
+        except TelegramError:
+            await update.effective_message.reply_text("⚠️ گرفتن لیست مدیران از تلگرام ممکن نشد.")
+            return
+        admins = sorted(admins, key=lambda a: a.status not in ("creator", "owner"))
+        lines = ["👮 لیست مدیران واقعی گروه:"]
+        for m in admins[:65]:
+            user = m.user
+            prefix = "👑 مالک اصلی" if m.status in ("creator", "owner") else "🛡️ مدیر"
+            lines.append(f"{prefix}: {' '.join(user.full_name.split())[:55]} — {user.id}")
+        if len(admins) > 65:
+            lines.append(f"… و {len(admins)-65} مدیر دیگر")
+        await update.effective_message.reply_text("\n".join(lines)[:4000])
+
+    async def owners(self, update, ctx):
+        chat_id = update.effective_chat.id
+        try:
+            admins = await ctx.bot.get_chat_administrators(chat_id)
+        except TelegramError:
+            await update.effective_message.reply_text("⚠️ دریافت مالک اصلی گروه ممکن نشد.")
+            return
+        lines = ["👑 لیست مالکین:"]
+        for admin in admins:
+            if admin.status in ("creator", "owner"):
+                lines.append(f"مالک واقعی تلگرام: {' '.join(admin.user.full_name.split())[:55]} — {admin.user.id}")
+        rows = self.db.all("SELECT user_id,title FROM group_honorary_roles WHERE chat_id=? ORDER BY updated_at DESC",
+                           (chat_id,))
+        for row in rows[:50]:
+            lines.append(f"🏵️ {row['title'][:35]} داخل ربات: {self._display(chat_id, row['user_id'])}")
+        if len(lines) == 1:
+            lines.append("هنوز مالکی شناسایی نشده است.")
+        lines.append("ℹ️ عنوان افتخاری، مالکیت واقعی تلگرام نیست.")
+        await update.effective_message.reply_text("\n".join(lines)[:4000])
+
+    async def bans(self, update, ctx):
+        cid = update.effective_chat.id
+        rows = self.db.all("SELECT user_id FROM group_actions WHERE chat_id=? AND action='ban' "
+                           "ORDER BY updated_at DESC LIMIT 60", (cid,))
+        lines = ["🚫 لیست بن‌های ثبت‌شده توسط KHAN BOT:"]
+        lines.extend(f"{i}. {self._display(cid, r['user_id'])}" for i, r in enumerate(rows, 1))
+        if not rows:
+            lines.append("هنوز موردی از زمان این به‌روزرسانی ثبت نشده است.")
+        lines.append("ℹ️ بن‌های قبلی یا انجام‌شده توسط مدیران دیگر ممکن است اینجا نباشند.")
+        await update.effective_message.reply_text("\n".join(lines)[:4000])
+
+    async def mutes(self, update, ctx):
+        cid, now = update.effective_chat.id, int(time.time())
+        self.db.execute("DELETE FROM group_actions WHERE chat_id=? AND action='mute' "
+                        "AND expires_at>0 AND expires_at<=?", (cid, now))
+        rows = self.db.all("SELECT user_id,expires_at FROM group_actions WHERE chat_id=? AND action='mute' "
+                           "ORDER BY updated_at DESC LIMIT 60", (cid,))
+        lines = ["🔇 لیست سکوت‌های ثبت‌شده توسط KHAN BOT:"]
+        for i, r in enumerate(rows, 1):
+            remain = "نامحدود" if not r["expires_at"] else f"حدود {max(1, (r['expires_at']-now+59)//60)} دقیقه باقی"
+            lines.append(f"{i}. {self._display(cid, r['user_id'])} — {remain}")
+        if not rows:
+            lines.append("مورد فعالی از زمان این به‌روزرسانی ثبت نشده است.")
+        lines.append("ℹ️ سکوت‌های قبلی یا انجام‌شده توسط مدیران دیگر ممکن است اینجا نباشند.")
+        await update.effective_message.reply_text("\n".join(lines)[:4000])
+
+    async def special(self, update, ctx):
+        cid = update.effective_chat.id
+        rows = self.db.all("SELECT user_id FROM group_special_members WHERE chat_id=? ORDER BY updated_at DESC LIMIT 60", (cid,))
+        lines = ["⭐ لیست ویژه KHAN BOT:"]
+        lines.extend(f"{i}. {self._display(cid, r['user_id'])}" for i, r in enumerate(rows, 1))
+        if not rows:
+            lines.append("هنوز کسی ویژه نشده است. مالک گروه روی پیام فرد ریپلای کند و بنویسد «ویژه کن».")
+        lines.append("ℹ️ ویژه بودن فقط عنوان داخل ربات است؛ مجوز مدیریتی نمی‌دهد.")
+        await update.effective_message.reply_text("\n".join(lines)[:4000])
+
+    async def set_special(self, update, ctx, *, enable):
+        try:
+            actor = await ctx.bot.get_chat_member(update.effective_chat.id, update.effective_user.id)
+        except TelegramError:
+            await update.effective_message.reply_text("⚠️ نتوانستم مالک گروه را بررسی کنم.")
+            return
+        if actor.status not in ("creator", "owner"):
+            await update.effective_message.reply_text("⛔ فقط مالک واقعی گروه می‌تواند فهرست ویژه را تغییر دهد.")
+            return
+        reply = getattr(update.effective_message, "reply_to_message", None)
+        target = getattr(getattr(reply, "from_user", None), "id", None)
+        if not target:
+            await update.effective_message.reply_text("روی پیام شخص ریپلای کن و «ویژه کن» یا «رفع ویژه» بنویس.")
+            return
+        cid = update.effective_chat.id
+        if enable:
+            self.db.execute("INSERT INTO group_special_members(chat_id,user_id,by_user,updated_at) VALUES(?,?,?,?) "
+                            "ON CONFLICT(chat_id,user_id) DO UPDATE SET by_user=excluded.by_user,updated_at=excluded.updated_at",
+                            (cid, target, update.effective_user.id, int(time.time())))
+            msg = "⭐ عضو به لیست ویژه اضافه شد."
+        else:
+            self.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (cid, target))
+            msg = "✅ عضو از لیست ویژه برداشته شد."
+        await update.effective_message.reply_text(msg)
