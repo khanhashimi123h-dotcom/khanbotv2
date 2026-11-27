@@ -25,6 +25,62 @@ PERMISSION_KEYS = (
 )
 
 
+# نام‌های هم‌ارز فارسی و انگلیسیِ فرمان‌های گروه.
+# فرمان‌های اسلش تلگرام فقط با حروف انگلیسی ثبت می‌شوند؛ فارسی بدون / است.
+GROUP_TEXT_ALIASES = {
+    "ban": ("بن", "مسدود", "ban"),
+    "unban": ("رفع بن", "آن بن", "انبن", "رفع مسدودیت", "unban"),
+    "promote": ("ادمین کن", "مدیر کن", "ترفیع", "promote"),
+    "demote": ("عزل", "demote"),
+    "owner": ("مالک", "owner"),
+    "mute": ("سکوت", "mute"),
+    "unmute": ("رفع سکوت", "unmute"),
+    "lock": ("قفل", "قفل گروه", "lock", "lock group"),
+    "unlock": ("باز کردن گروه", "باز گروه", "رفع قفل", "unlock", "unlock group"),
+    "antispam": ("ضد اسپم", "antispam", "anti spam"),
+    "antilink": ("قفل لینک", "باز کردن لینک", "antilink", "anti link"),
+    "badsticker": ("استیکر ممنوع", "استیکر بد", "badsticker", "bad sticker"),
+    "goodsticker": ("رفع ممنوعیت استیکر", "استیکر مجاز", "goodsticker", "good sticker"),
+    "joke": ("جوک", "لطیفه", "لطیفه بگو", "joke"),
+    "poem": ("شعر", "شعر بگو", "poem"),
+    "truth": ("حقیقت", "truth"),
+    "dare": ("جرئت", "dare"),
+    "riddle": ("چیستان", "معما", "riddle"),
+    "quiz": ("بازی", "مسابقه", "game", "quiz"),
+    "answer": ("جواب", "answer"),
+    "stats": ("آمار", "stats"),
+    "top": ("رتبه بندی", "برترین ها", "top", "ranking"),
+    "profile": ("ایدی", "آیدی", "آیدی عددی", "پروفایل", "id", "profile"),
+    "advanced": ("راهنمای ربات", "کاربرد", "کابرد", "advanced", "commands", "instructions"),
+    "ai": ("هوش مصنوعی", "ai"),
+    "list_admins": ("لیست مدیران", "list admins", "list_admins"),
+    "list_owners": ("لیست مالکین", "list owners", "list_owners"),
+    "list_bans": ("لیست بن", "list bans", "list_bans"),
+    "list_mutes": ("لیست سکوت", "list mutes", "list_mutes"),
+    "list_special": ("لیست ویژه", "list special", "list_special"),
+    "special_add": ("ویژه کن", "special add", "special_add"),
+    "special_remove": ("رفع ویژه", "special remove", "special_remove"),
+    "ping": ("پینگ", "پنگ", "ping"),
+}
+
+# نام‌های طولانی‌تر باید اول بررسی شوند؛ «قفل لینک» نباید «قفل گروه» اجرا کند.
+_GROUP_ALIASES = sorted(
+    ((norm(alias), action) for action, names in GROUP_TEXT_ALIASES.items() for alias in names),
+    key=lambda item: (-len(item[0]), item[0]),
+)
+
+
+def parse_group_text(text: str):
+    """یک فرمان بدون اسلش و آرگومان‌هایش را تشخیص می‌دهد؛ خروجیِ نامعتبر None است."""
+    value = norm(text)
+    for alias, action in _GROUP_ALIASES:
+        if value == alias:
+            return action, [], alias
+        if value.startswith(alias + " "):
+            return action, value[len(alias):].strip().split(), alias
+    return None, [], None
+
+
 class AdvancedHandlers:
     def __init__(self, store, auth, gw):
         self.store, self.auth, self.gw = store, auth, gw
@@ -530,14 +586,36 @@ class AdvancedHandlers:
             "🔒 قفل گروه / رفع قفل\n"
             "🛡️ ضد اسپم روشن / ضد اسپم خاموش\n"
             "🔗 قفل لینک روشن / قفل لینک خاموش\n\n"
-            "🎉 جوک / بازی / شعر / چیستان / جرئت / حقیقت / جواب ...\n"
-            "📊 آمار / رتبه بندی\n"
-            "📋 لیست مدیران / لیست مالکین / لیست بن / لیست سکوت / لیست ویژه\n"
-            "⭐ ویژه کن / رفع ویژه (فقط مالک اصلی با ریپلای)\n"
-            "🧠 هوش مصنوعی سوال (در صورت فعال بودن)\n\n"
-            "فقط ادمین‌ها و مالک واقعی گروه پاسخ می‌گیرند؛ اعضای عادی فقط در شمارش و محافظت بررسی می‌شوند.",
+            "🎉 جوک/joke، بازی/game، شعر/poem، چیستان/riddle، جرئت/dare، حقیقت/truth\n"
+            "📊 آمار/stats، رتبه بندی/top، ایدی/id\n"
+            "📋 لیست مدیران/list admins، لیست مالکین/list owners\n"
+            "📋 لیست بن/list bans، لیست سکوت/list mutes، لیست ویژه/list special\n"
+            "⭐ ویژه کن/special add، رفع ویژه/special remove (فقط مالک واقعی)\n"
+            "🏓 پینگ / ping / /ping — سنجش پاسخ API تلگرام\n"
+            "🧠 هوش مصنوعی/ai + سوال (در صورت فعال بودن)\n"
+            "📋 قوانین/rules، کمک/help، اخطار/warn، تنظیمات گروه/group settings\n\n"
+            "دستورهای انگلیسی هم با / و هم بدون / کار می‌کنند. دستور فارسی را بدون / بنویس.\n"
+            "فقط مدیران و مالک واقعی گروه پاسخ می‌گیرند؛ اعضای عادی فقط در شمارش و محافظت بررسی می‌شوند.",
             reply_markup=group_menu()
         )
+
+    async def cmd_ping(self, update, ctx):
+        """زمان یک درخواست واقعی به API تلگرام؛ نه پینگ ICMP سرور."""
+        if not await self._admin(update):
+            return
+        start = time.perf_counter()
+        try:
+            await ctx.bot.get_chat(update.effective_chat.id)
+            ms = round((time.perf_counter() - start) * 1000)
+            await update.effective_message.reply_text(
+                f"🏓 Pong! | پینگ\n✅ ربات فعال است.\n"
+                f"⏱ زمان پاسخ API تلگرام: {ms} میلی‌ثانیه"
+            )
+        except TelegramError:
+            log.warning("ping telegram request failed", exc_info=True)
+            await update.effective_message.reply_text(
+                "⚠️ نتوانستم سرعت ارتباط با تلگرام را اندازه بگیرم. کمی بعد دوباره امتحان کن."
+            )
 
     async def cmd_stats(self, update, ctx):
         if not await self._admin(update):
@@ -663,67 +741,28 @@ class AdvancedHandlers:
             await self.lists.set_special(update, ctx, enable=False)
 
     async def maybe_persian(self, update, ctx) -> bool:
+        """فرمان‌های متنیِ دو‌زبانه؛ دسترسی فقط مدیران واقعی همین گروه."""
         if (not self.active_group(update) or not update.effective_message.text
                 or not await self.auth.is_group_staff(update.effective_chat.id, update.effective_user.id)):
             return False
-        text = norm(update.effective_message.text)
-        exact = {
-            "بن": "ban", "مسدود": "ban", "رفع بن": "unban", "آن بن": "unban",
-            "انبن": "unban", "رفع مسدودیت": "unban",
-            "قفل": "lock", "قفل گروه": "lock", "باز کردن گروه": "unlock", "باز گروه": "unlock", "رفع قفل": "unlock",
-            "جوک": "joke", "لطیفه": "joke", "لطیفه بگو": "joke", "شعر": "poem", "شعر بگو": "poem",
-            "جرئت": "dare", "حقیقت": "truth", "چیستان": "riddle", "معما": "riddle",
-            "بازی": "quiz", "مسابقه": "quiz", "آمار": "stats", "رتبه بندی": "top", "برترین ها": "top",
-            "راهنمای ربات": "advanced", "کاربرد": "advanced", "کابرد": "advanced",
-            "ادمین کن": "promote", "مدیر کن": "promote", "ترفیع": "promote", "عزل": "demote", "مالک": "owner", "سکوت": "mute", "رفع سکوت": "unmute",
-            "ایدی": "profile", "آیدی": "profile", "آیدی عددی": "profile", "پروفایل": "profile",
-            "لیست مدیران": "list_admins", "لیست مالکین": "list_owners", "لیست بن": "list_bans",
-            "لیست سکوت": "list_mutes", "لیست ویژه": "list_special",
-            "ویژه کن": "special_add", "رفع ویژه": "special_remove",
-        }
-        action = exact.get(text)
-        if action is None and (text.startswith("ادمین کن ") or text.startswith("ترفیع ")):
-            action = "promote"
-        if action is None and text.startswith("عزل "):
-            action = "demote"
-        if action is None and (text.startswith("مالک ") or text.startswith("سکوت ") or text.startswith("رفع سکوت ")):
-            action = "owner" if text.startswith("مالک ") else ("unmute" if text.startswith("رفع سکوت ") else "mute")
-        if action is None and (text.startswith("ایدی ") or text.startswith("آیدی ")):
-            action = "profile"
-        if action is None and (text.startswith("رفع بن ") or text.startswith("بن ")):
-            action = "unban" if text.startswith("رفع بن ") else "ban"
-        if action is None and text.startswith("جواب "):
-            action = "answer"
-        if action is None and text.startswith("هوش مصنوعی "):
-            action = "ai"
-        if action is None and text.startswith("ضد اسپم"):
-            action = "antispam"
-        if action is None and text.startswith("قفل لینک"):
-            action = "antilink"
-        if action is None and text.startswith("باز کردن لینک"):
-            action = "antilink"
-            text = "قفل لینک خاموش"
-        if action:
-            func = getattr(self, "cmd_" + action)
-            if action in ("ban", "unban", "promote", "demote", "owner", "profile", "mute", "unmute", "answer", "ai", "antispam", "antilink"):
-                # args فرمان فارسی در CallbackContext پیش‌فرض ساخته نمی‌شود؛ آن را اینجا تعیین می‌کنیم.
-                old_args = ctx.args
-                try:
-                    if action == "answer":
-                        ctx.args = (update.effective_message.text or "").split()[1:]
-                    elif action == "ai":
-                        ctx.args = (update.effective_message.text or "").split()[2:]
-                    elif action in ("antispam", "antilink"):
-                        ctx.args = ["off" if text.endswith("خاموش") else "on"] if (text.endswith("خاموش") or text.endswith("روشن")) else []
-                    else:
-                        ctx.args = []
-                    await func(update, ctx)
-                finally:
-                    ctx.args = old_args
-            else:
-                await func(update, ctx)
-            return True
-        return False
+        text = update.effective_message.text or ""
+        # اسلش‌فرمان‌های انگلیسی را CommandHandler اجرا می‌کند، نه این مسیر.
+        if text.lstrip().startswith("/"):
+            return False
+        action, args, alias = parse_group_text(text)
+        if not action:
+            return False
+        # «باز کردن لینک» یعنی خاموش کردن قفل لینک، نه نمایش وضعیت.
+        if action == "antilink" and alias == norm("باز کردن لینک") and not args:
+            args = ["off"]
+        func = getattr(self, "cmd_" + action)
+        old_args = ctx.args
+        try:
+            ctx.args = args
+            await func(update, ctx)
+        finally:
+            ctx.args = old_args
+        return True
 
     async def inspect(self, update) -> bool:
         """برای پیام‌های عادی گروه؛ True یعنی پیام حذف شده و اجرا پایان می‌یابد."""
