@@ -16,10 +16,61 @@ from .panel import Panel
 from .panel_base import Reply
 from .registry import RESERVED_COMMANDS, Event
 from .store import Actor
-from .text import has_link
+from .text import has_link, norm
 from .tg_gateway import to_markup
 
 log = logging.getLogger("khan_bot.handlers")
+
+
+# گروه: تمام فرمان‌های ثابت انگلیسی با / ثبت می‌شوند. نام‌های متنی در
+# AdvancedHandlers و BASIC_TEXT_ALIASES پشتیبانی می‌شوند.
+BASIC_COMMANDS = (
+    "start", "panel", "cancel", "id", "help", "rules", "warn",
+    "setrules", "setwelcome", "group_settings",
+)
+ADVANCED_COMMANDS = (
+    "ban", "unban", "promote", "demote", "owner", "mute", "unmute", "lock", "unlock",
+    "antispam", "antilink", "joke", "poem", "truth", "dare", "riddle", "quiz",
+    "answer", "stats", "top", "ai", "advanced", "badsticker", "goodsticker", "ping",
+    "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",
+    "special_add", "special_remove",
+)
+# alias اسلش انگلیسی: /game مانند /quiz و /profile مانند /id عمل می‌کند.
+EXTRA_SLASH_ALIASES = {
+    "game": "quiz", "profile": "profile", "commands": "advanced",
+    "instructions": "advanced", "ranking": "top",
+    "listadmins": "list_admins", "listowners": "list_owners",
+    "listbans": "list_bans", "listmutes": "list_mutes", "listspecial": "list_special",
+}
+PRIVATE_TEXT_ALIASES = {
+    "پنل": "panel", "panel": "panel",
+    "لغو": "cancel", "cancel": "cancel",
+    "ایدی": "id", "آیدی": "id", "id": "id",
+    "شروع": "start", "شروع ربات": "start", "start": "start",
+}
+BASIC_TEXT_ALIASES = {
+    "start": ("شروع", "شروع ربات", "start"),
+    "help": ("کمک", "راهنما", "help"),
+    "rules": ("قوانین", "rules"),
+    "warn": ("اخطار", "warn"),
+    "setrules": ("تنظیم قوانین", "ثبت قوانین", "setrules", "set rules"),
+    "setwelcome": ("تنظیم خوش آمد", "تنظیم خوش آمدگویی", "setwelcome", "set welcome"),
+    "group_settings": ("تنظیمات گروه", "group settings", "group_settings"),
+}
+_BASIC_MATCHERS = sorted(
+    ((norm(alias), action) for action, aliases in BASIC_TEXT_ALIASES.items() for alias in aliases),
+    key=lambda item: (-len(item[0]), item[0]),
+)
+
+
+def parse_basic_text(text: str):
+    val = norm(text)
+    for alias, action in _BASIC_MATCHERS:
+        if val == alias:
+            return action, []
+        if val.startswith(alias + " "):
+            return action, val[len(alias):].strip().split()
+    return None, []
 
 
 class Handlers:
@@ -146,12 +197,13 @@ class Handlers:
         if not res.ok:
             await m.reply_text("❌ " + res.text)
 
-    async def _setmsg(self, update: Update, key: str):
+    async def _setmsg(self, update: Update, key: str, value_override=None):
         chat, m = update.effective_chat, update.effective_message
         if chat.type == "private":
             return
         text = (m.text or "").split(None, 1)
-        out = await self.gpanel.set_message(chat.id, self.actor(update.effective_user), key, text[1] if len(text) > 1 else "")
+        value = value_override if value_override is not None else (text[1] if len(text) > 1 else "")
+        out = await self.gpanel.set_message(chat.id, self.actor(update.effective_user), key, value)
         await m.reply_text(out)
 
     async def cmd_setrules(self, update, ctx):
@@ -179,6 +231,18 @@ class Handlers:
             return
         record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "")
 
+    async def maybe_basic_group_text(self, update, ctx) -> bool:
+        """فرمان‌های عمومی گروه به فارسی یا انگلیسیِ بدون اسلش."""
+        action, args = parse_basic_text(update.effective_message.text or "")
+        if not action:
+            return False
+        if action in ("setrules", "setwelcome"):
+            key = "rules" if action == "setrules" else "welcome"
+            await self._setmsg(update, key, " ".join(args))
+        else:
+            await getattr(self, "cmd_" + action)(update, ctx)
+        return True
+
     # ---------------------------------------------------------------- پیام‌های عادی
     async def on_message(self, update: Update, ctx):
         m, chat, u = update.effective_message, update.effective_chat, update.effective_user
@@ -186,10 +250,14 @@ class Handlers:
             return
         text = m.text or m.caption or ""
         first = text.split(None, 1)[0].lstrip("/").split("@")[0].lower() if text.startswith("/") else ""
-        if first in RESERVED_COMMANDS:
+        if first in RESERVED_COMMANDS or first in BASIC_COMMANDS or first in ADVANCED_COMMANDS or first in EXTRA_SLASH_ALIASES:
             return
         if chat.type == "private":
             if not await self.allowed_user(update):
+                return
+            private_command = PRIVATE_TEXT_ALIASES.get(norm(text))
+            if private_command:
+                await getattr(self, "cmd_" + private_command)(update, ctx)
                 return
             photo = m.photo[-1].file_id if m.photo else None
             fwd = None
@@ -210,6 +278,8 @@ class Handlers:
             if not await self.allowed_user(update):
                 return
             if await self.advanced.maybe_persian(update, ctx):
+                return
+            if await self.maybe_basic_group_text(update, ctx):
                 return
         if chat.type == "private" and not await self.allowed_user(update):
             return
@@ -302,14 +372,12 @@ class Handlers:
 
     # ---------------------------------------------------------------- ثبت
     def register(self, app: Application):
-        for name in ("start", "panel", "cancel", "id", "help", "rules", "warn", "setrules", "setwelcome", "group_settings"):
+        for name in BASIC_COMMANDS:
             app.add_handler(CommandHandler(name, self.admin_command(getattr(self, "cmd_" + name))))
-        for name in ("ban", "unban", "promote", "demote", "owner", "mute", "unmute", "lock", "unlock", "antispam", "antilink",
-                     "joke", "poem", "truth", "dare", "riddle", "quiz", "answer",
-                     "stats", "top", "ai", "advanced", "badsticker", "goodsticker",
-                     "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",
-                     "special_add", "special_remove"):
+        for name in ADVANCED_COMMANDS:
             app.add_handler(CommandHandler(name, self.admin_command(getattr(self.advanced, "cmd_" + name))))
+        for alias, target in EXTRA_SLASH_ALIASES.items():
+            app.add_handler(CommandHandler(alias, self.admin_command(getattr(self.advanced, "cmd_" + target))))
         # group=-1 باعث می‌شود فرمان‌هایی که در گروه اجرا می‌شوند نیز در آمار حساب شوند.
         app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,
                                        self.on_activity), group=-1)
