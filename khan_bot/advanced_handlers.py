@@ -12,6 +12,7 @@ from telegram.error import TelegramError
 
 from .config import _read_env_file
 from .group_features import GroupFun, SpamGuard, activity_stats, activity_top, activity_details
+from .group_lists import GroupLists
 from .store import Actor, MISSING, k_enabled
 from .text import has_link, norm
 
@@ -31,6 +32,7 @@ class AdvancedHandlers:
         self.fun = GroupFun(store)
         self.last_ai = {}
         self.last_notice = {}
+        self.lists = GroupLists(store)
 
     def active_group(self, update):
         chat = update.effective_chat
@@ -94,6 +96,7 @@ class AdvancedHandlers:
                 await m.reply_text("مدیر یا مالک گروه را نمی‌توان بن کرد.")
                 return
             await ctx.bot.ban_chat_member(chat.id, target)
+            self.lists.save_action(chat.id, target, "ban", update.effective_user.id)
             await m.reply_text(f"✅ کاربر {target} بن شد.")
         except TelegramError as exc:
             log.warning("ban failed: %s", type(exc).__name__)
@@ -113,6 +116,7 @@ class AdvancedHandlers:
             return
         try:
             await ctx.bot.unban_chat_member(chat.id, target, only_if_banned=True)
+            self.lists.remove_action(chat.id, target, "ban")
             await m.reply_text(f"✅ رفع بن {target} انجام شد. برای بازگشت باید دوباره وارد گروه شود.")
         except TelegramError:
             await m.reply_text("❌ رفع بن انجام نشد. آیدی و مجوزهای ربات را بررسی کن.")
@@ -180,6 +184,82 @@ class AdvancedHandlers:
             log.warning("promote failed: %s", exc)
             await m.reply_text("❌ ارتقای ادمین انجام نشد. حق افزودن مدیران برای خودت و ربات، عضویت فرد و مجوزهای تلگرام را بررسی کن.")
 
+    async def cmd_demote(self, update, ctx):
+        """عزل ادمین واقعی و حذف عنوان افتخاری مالک (نه مالک اصلی تلگرام)."""
+        if not await self._admin(update):
+            return
+        m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
+        if chat.type != "supergroup":
+            await m.reply_text("⚠️ برای عزل از طریق ربات، گروه باید Supergroup باشد.")
+            return
+        target = self._target_id(m, ctx)
+        if not target:
+            await m.reply_text("روی پیام مدیر ریپلای کن و «عزل» بنویس. یا /demote آیدی_عددی را بفرست.")
+            return
+        try:
+            actor = await ctx.bot.get_chat_member(chat.id, caller.id)
+            is_creator = actor.status in ("creator", "owner")
+            if not is_creator and not (
+                actor.status == "administrator" and getattr(actor, "can_promote_members", False)
+            ):
+                await m.reply_text("⛔ فقط مالک واقعی یا ادمین دارای مجوز Add New Admins می‌تواند عزل کند.")
+                return
+
+            bot_me = await ctx.bot.get_me()
+            if target in (caller.id, bot_me.id):
+                await m.reply_text("❌ نمی‌توانی خودت یا خود ربات را با این فرمان عزل کنی.")
+                return
+            member = await ctx.bot.get_chat_member(chat.id, target)
+            if member.status in ("creator", "owner"):
+                await m.reply_text("⛔ مالک واقعی تلگرام با ربات قابل عزل نیست؛ انتقال مالکیت فقط توسط خودش انجام می‌شود.")
+                return
+
+            honorary = self.store.db.one(
+                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
+                (chat.id, target),
+            )
+            if honorary and not is_creator:
+                await m.reply_text("⛔ عزلِ مالک افتخاری فقط با فرمان مالک واقعی گروه ممکن است.")
+                return
+            if member.status != "administrator" and not honorary:
+                await m.reply_text("ℹ️ این شخص ادمین یا مالک افتخاری نیست.")
+                return
+            if member.status == "administrator" and getattr(member, "can_be_edited", True) is False:
+                await m.reply_text("⛔ تلگرام به این ربات اجازهٔ تغییر مقام این ادمین را نمی‌دهد. از تنظیمات گروه عزلش کن.")
+                return
+
+            if member.status == "administrator":
+                bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
+                if bot_admin.status != "administrator" or not getattr(bot_admin, "can_promote_members", False):
+                    await m.reply_text("⚠️ به ربات مجوز Add New Admins بده تا بتواند ادمین را عزل کند.")
+                    return
+                # تلگرام برای عزل کامل، تمام مجوزهای مدیریت را False می‌خواهد.
+                await ctx.bot.promote_chat_member(
+                    chat_id=chat.id, user_id=target,
+                    can_manage_chat=False, can_change_info=False,
+                    can_delete_messages=False, can_invite_users=False,
+                    can_restrict_members=False, can_pin_messages=False,
+                    can_promote_members=False, can_manage_video_chats=False,
+                    can_manage_topics=False, can_post_messages=False,
+                    can_edit_messages=False, can_post_stories=False,
+                    can_edit_stories=False, can_delete_stories=False,
+                    can_manage_direct_messages=False, can_manage_tags=False,
+                    is_anonymous=False,
+                )
+
+            if honorary:
+                self.store.db.execute(
+                    "DELETE FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
+                    (chat.id, target),
+                )
+            await m.reply_text(f"✅ کاربر {target} از مقام مدیریتی KHAN BOT عزل شد.")
+        except TelegramError as exc:
+            log.warning("demote failed: %s", type(exc).__name__)
+            await m.reply_text("❌ عزل انجام نشد. ربات ممکن است مجوز کافی برای عزل این ادمین را نداشته باشد.")
+        except Exception:
+            log.exception("demote")
+            await m.reply_text("❌ خطای غیرمنتظره هنگام اجرای عزل.")
+
     async def cmd_owner(self, update, ctx):
         """'مالک' یعنی نقش نمایشی داخل KHAN BOT، نه مالکیت واقعی گروه."""
         if not self.active_group(update):
@@ -245,6 +325,8 @@ class AdvancedHandlers:
                 permissions=ChatPermissions(can_send_messages=False),
                 until_date=datetime.now(timezone.utc) + timedelta(minutes=minutes),
                 use_independent_chat_permissions=True)
+            self.lists.save_action(cid, target, "mute", update.effective_user.id,
+                                   expires_at=int(time.time()) + minutes * 60)
             await m.reply_text(f"🔇 عضو {target} برای {minutes} دقیقه ساکت شد.")
         except TelegramError:
             await m.reply_text("❌ سکوت انجام نشد. مجوزها و عضویت شخص را بررسی کن.")
@@ -271,6 +353,7 @@ class AdvancedHandlers:
                 chat_id=cid, user_id=target,
                 permissions=ChatPermissions(**{k: getattr(original, k, None) for k in PERMISSION_KEYS}),
                 use_independent_chat_permissions=True)
+            self.lists.remove_action(cid, target, "mute")
             await m.reply_text(f"🔊 سکوت عضو {target} برداشته شد (بر اساس مجوزهای عمومی گروه).")
         except TelegramError:
             await m.reply_text("❌ رفع سکوت انجام نشد؛ مجوزهای گروه را بررسی کن.")
@@ -438,6 +521,7 @@ class AdvancedHandlers:
             "🤖 KHAN BOT | راهنمای ویژه مدیران\n\n"
             "👑 روی پیام عضو ریپلای کن و بنویس:\n"
             "ترفیع — ادمین پایه (با دسترسی افزودن مدیر)\n"
+            "عزل — برداشتن مقام ادمین یا عنوان مالک افتخاری\n"
             "مالک — عنوان مالک افتخاری (فقط مالک واقعی گروه، بدون انتقال مالکیت)\n"
             "سکوت / سکوت ۱۰ — سکوت ۳۰ یا ۱۰ دقیقه\n"
             "رفع سکوت — پایان سکوت\n"
@@ -448,6 +532,8 @@ class AdvancedHandlers:
             "🔗 قفل لینک روشن / قفل لینک خاموش\n\n"
             "🎉 جوک / بازی / شعر / چیستان / جرئت / حقیقت / جواب ...\n"
             "📊 آمار / رتبه بندی\n"
+            "📋 لیست مدیران / لیست مالکین / لیست بن / لیست سکوت / لیست ویژه\n"
+            "⭐ ویژه کن / رفع ویژه (فقط مالک اصلی با ریپلای)\n"
             "🧠 هوش مصنوعی سوال (در صورت فعال بودن)\n\n"
             "فقط ادمین‌ها و مالک واقعی گروه پاسخ می‌گیرند؛ اعضای عادی فقط در شمارش و محافظت بررسی می‌شوند.",
             reply_markup=group_menu()
@@ -547,6 +633,35 @@ class AdvancedHandlers:
             log.exception("AI response failed")
             await m.reply_text("ارتباط با هوش مصنوعی برقرار نشد؛ بعداً دوباره امتحان کن.")
 
+    # فهرست‌ها؛ فقط ادمین/مالک واقعی گروه اجازه دیدن دارند.
+    async def cmd_list_admins(self, update, ctx):
+        if await self._admin(update):
+            await self.lists.admins(update, ctx)
+
+    async def cmd_list_owners(self, update, ctx):
+        if await self._admin(update):
+            await self.lists.owners(update, ctx)
+
+    async def cmd_list_bans(self, update, ctx):
+        if await self._admin(update):
+            await self.lists.bans(update, ctx)
+
+    async def cmd_list_mutes(self, update, ctx):
+        if await self._admin(update):
+            await self.lists.mutes(update, ctx)
+
+    async def cmd_list_special(self, update, ctx):
+        if await self._admin(update):
+            await self.lists.special(update, ctx)
+
+    async def cmd_special_add(self, update, ctx):
+        if await self._admin(update):
+            await self.lists.set_special(update, ctx, enable=True)
+
+    async def cmd_special_remove(self, update, ctx):
+        if await self._admin(update):
+            await self.lists.set_special(update, ctx, enable=False)
+
     async def maybe_persian(self, update, ctx) -> bool:
         if (not self.active_group(update) or not update.effective_message.text
                 or not await self.auth.is_group_staff(update.effective_chat.id, update.effective_user.id)):
@@ -560,12 +675,17 @@ class AdvancedHandlers:
             "جرئت": "dare", "حقیقت": "truth", "چیستان": "riddle", "معما": "riddle",
             "بازی": "quiz", "مسابقه": "quiz", "آمار": "stats", "رتبه بندی": "top", "برترین ها": "top",
             "راهنمای ربات": "advanced", "کاربرد": "advanced", "کابرد": "advanced",
-            "ادمین کن": "promote", "مدیر کن": "promote", "ترفیع": "promote", "مالک": "owner", "سکوت": "mute", "رفع سکوت": "unmute",
+            "ادمین کن": "promote", "مدیر کن": "promote", "ترفیع": "promote", "عزل": "demote", "مالک": "owner", "سکوت": "mute", "رفع سکوت": "unmute",
             "ایدی": "profile", "آیدی": "profile", "آیدی عددی": "profile", "پروفایل": "profile",
+            "لیست مدیران": "list_admins", "لیست مالکین": "list_owners", "لیست بن": "list_bans",
+            "لیست سکوت": "list_mutes", "لیست ویژه": "list_special",
+            "ویژه کن": "special_add", "رفع ویژه": "special_remove",
         }
         action = exact.get(text)
         if action is None and (text.startswith("ادمین کن ") or text.startswith("ترفیع ")):
             action = "promote"
+        if action is None and text.startswith("عزل "):
+            action = "demote"
         if action is None and (text.startswith("مالک ") or text.startswith("سکوت ") or text.startswith("رفع سکوت ")):
             action = "owner" if text.startswith("مالک ") else ("unmute" if text.startswith("رفع سکوت ") else "mute")
         if action is None and (text.startswith("ایدی ") or text.startswith("آیدی ")):
@@ -585,7 +705,7 @@ class AdvancedHandlers:
             text = "قفل لینک خاموش"
         if action:
             func = getattr(self, "cmd_" + action)
-            if action in ("ban", "unban", "promote", "owner", "profile", "mute", "unmute", "answer", "ai", "antispam", "antilink"):
+            if action in ("ban", "unban", "promote", "demote", "owner", "profile", "mute", "unmute", "answer", "ai", "antispam", "antilink"):
                 # args فرمان فارسی در CallbackContext پیش‌فرض ساخته نمی‌شود؛ آن را اینجا تعیین می‌کنیم.
                 old_args = ctx.args
                 try:
