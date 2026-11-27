@@ -103,7 +103,21 @@ CREATE TABLE IF NOT EXISTS group_deputies(
 );
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6)]
+SCHEMA_V7 = """
+CREATE TABLE IF NOT EXISTS group_recent_messages(
+    chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY(chat_id,message_id)
+);
+CREATE TABLE IF NOT EXISTS group_whispers(
+    token TEXT PRIMARY KEY, sender_id INTEGER NOT NULL,
+    recipient_id INTEGER NOT NULL, body TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_whisper_expires ON group_whispers(expires_at);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7)]
 
 
 class DB:

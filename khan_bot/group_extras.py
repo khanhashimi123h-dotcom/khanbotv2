@@ -1,0 +1,235 @@
+"""Moderation cleanup, four-line congratulations, and inline group whispers.
+
+Whispers are revealed through answerCallbackQuery(show_alert=True) only to the
+sender or recipient. The public inline message never contains the secret body.
+This is not Telegram end-to-end encryption; the bot processes the contents.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+import time
+from collections import defaultdict
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import InlineQueryResultArticle, InputTextMessageContent
+from telegram.error import TelegramError
+
+from .message_style import reply_ui
+from .text import norm
+
+log = logging.getLogger("khan_bot.group_extras")
+MAX_DELETE = 100
+MAX_WHISPER_LEN = 160  # Telegram callback alerts allow up to 200 characters.
+WHISPER_SECONDS = 3600
+
+
+def parse_delete_count(text: str) -> int | None:
+    """None means a reply deletion, 1-100 means bulk deletion."""
+    normalized = norm(text).strip()
+    parts = normalized.split()
+    if parts and parts[0].lstrip("/").lower() in ("حذف", "delete", "purge", "del"):
+        if len(parts) == 1:
+            return None
+        if len(parts) == 2 and parts[1].isdecimal():
+            n = int(parts[1])
+            return n if 1 <= n <= MAX_DELETE else -1
+    return -1
+
+
+class GroupExtras:
+    def __init__(self, store, auth):
+        self.store = store
+        self.auth = auth
+        self.congrats_last = {}
+        self.whisper_help_last = {}
+
+    def record(self, chat_id: int, message_id: int, timestamp: int | None = None):
+        """Store only message IDs, not message bodies, for bulk cleanup."""
+        now = int(time.time()) if timestamp is None else int(timestamp)
+        db = self.store.db
+        db.execute(
+            "INSERT OR IGNORE INTO group_recent_messages(chat_id,message_id,seen_at) VALUES(?,?,?)",
+            (chat_id, message_id, now),
+        )
+        # Keep only recent messages and cap each group's stored IDs.
+        db.execute("DELETE FROM group_recent_messages WHERE chat_id=? AND seen_at<?", (chat_id, now-48*3600))
+        db.execute(
+            "DELETE FROM group_recent_messages WHERE chat_id=? AND message_id NOT IN "
+            "(SELECT message_id FROM group_recent_messages WHERE chat_id=? ORDER BY message_id DESC LIMIT 500)",
+            (chat_id, chat_id),
+        )
+
+    async def _staff_delete_permission(self, update, ctx) -> bool:
+        chat, actor, m = update.effective_chat, update.effective_user, update.effective_message
+        if chat.type not in ("group", "supergroup") or not actor:
+            return False
+        if not await self.auth.is_group_staff(chat.id, actor.id):
+            return False
+        try:
+            person = await ctx.bot.get_chat_member(chat.id, actor.id)
+            botuser = await ctx.bot.get_me()
+            botrole = await ctx.bot.get_chat_member(chat.id, botuser.id)
+            owner = person.status in ("creator", "owner")
+            can_user = owner or (person.status == "administrator" and bool(getattr(person, "can_delete_messages", False)))
+            can_bot = botrole.status == "administrator" and bool(getattr(botrole, "can_delete_messages", False))
+            if not can_user or not can_bot:
+                await reply_ui(m, "⛔ برای حذف پیام‌ها، هم مدیر و هم ربات باید مجوز Delete Messages داشته باشند.")
+                return False
+            return True
+        except TelegramError:
+            await reply_ui(m, "⚠️ مجوزهای حذف پیام قابل بررسی نیست؛ ارتباط تلگرام را بررسی کن.")
+            return False
+
+    async def delete(self, update, ctx):
+        if not await self._staff_delete_permission(update, ctx):
+            return
+        m, chat = update.effective_message, update.effective_chat
+        count = parse_delete_count(m.text or "")
+        if count == -1:
+            await reply_ui(m, "روش استفاده: روی پیام ریپلای کن و «حذف» بنویس؛ یا «حذف ۱۲» برای ۱۲ پیام اخیر.")
+            return
+        if count is None:
+            target = getattr(getattr(m, "reply_to_message", None), "message_id", None)
+            if not target:
+                await reply_ui(m, "روی پیامی که باید حذف شود ریپلای کن و «حذف» بنویس.")
+                return
+            targets = [target]
+        else:
+            # Telegram doesn't offer a chat-history listing API: use only updates
+            # observed by this bot since this feature was deployed.
+            rows = self.store.db.all(
+                "SELECT message_id FROM group_recent_messages WHERE chat_id=? AND message_id<? AND seen_at>=? "
+                "ORDER BY message_id DESC LIMIT ?",
+                (chat.id, m.message_id, int(time.time())-47*3600, count),
+            )
+            targets = [r["message_id"] for r in rows]
+            if not targets:
+                await reply_ui(m, "⚠️ هنوز پیام تازه‌ای برای حذف ثبت نشده است. ربات فقط پیام‌های دریافت‌شده پس از نصب را می‌شناسد.")
+                return
+        success = 0
+        for mid in targets:
+            try:
+                await ctx.bot.delete_message(chat_id=chat.id, message_id=mid)
+                self.store.db.execute("DELETE FROM group_recent_messages WHERE chat_id=? AND message_id=?", (chat.id, mid))
+                success += 1
+            except TelegramError as err:
+                log.info("Cannot delete message %s in %s: %s", mid, chat.id, type(err).__name__)
+        if success:
+            try:
+                await ctx.bot.delete_message(chat_id=chat.id, message_id=m.message_id)
+                self.store.db.execute("DELETE FROM group_recent_messages WHERE chat_id=? AND message_id=?", (chat.id, m.message_id))
+            except TelegramError:
+                pass
+        else:
+            await reply_ui(m, "❌ حذف انجام نشد؛ شاید پیام قدیمی باشد یا ربات مجوز لازم را نداشته باشد.")
+
+    async def congrats(self, update, ctx):
+        chat, m, actor = update.effective_chat, update.effective_message, update.effective_user
+        if chat.type not in ("group", "supergroup") or not actor:
+            return
+        if not await self.auth.is_group_staff(chat.id, actor.id):
+            return
+        replied = getattr(m, "reply_to_message", None)
+        target = getattr(replied, "from_user", None)
+        if not target or target.is_bot:
+            await reply_ui(m, "برای چهار تبریکی سرگرمی، روی پیام دوستت ریپلای کن و «اسپم» بنویس.")
+            return
+        key = (chat.id, actor.id, target.id)
+        now = time.monotonic()
+        if now-self.congrats_last.get(key, -1e9) < 120:
+            await reply_ui(m, "⏳ برای جلوگیری از مزاحمت، دو دقیقه بعد دوباره امتحان کن.")
+            return
+        self.congrats_last[key] = now
+        name = (target.full_name or "دوست عزیز").replace("\n", " ")[:55]
+        # One attractive message with four greetings, NOT four unwanted pings.
+        await reply_ui(m, f"🎊 چهار تبریک برای {name}!\n\n"
+                          "🎉 ۱. تبریک، روزت پُر از خوشی!\n"
+                          "🌟 ۲. مبارک باشد، همیشه موفق باشی!\n"
+                          "🥳 ۳. هزار آفرین، لحظه‌های قشنگ داشته باشی!\n"
+                          "🎈 ۴. باز هم تبریک، همیشه خندان باشی!")
+
+    async def whisper_help(self, update, ctx):
+        chat, m, actor = update.effective_chat, update.effective_message, update.effective_user
+        if chat.type not in ("group", "supergroup") or not actor or actor.is_bot:
+            return
+        now = time.monotonic()
+        key = (chat.id, actor.id)
+        if now-self.whisper_help_last.get(key, -1e9) < 20:
+            return
+        self.whisper_help_last[key] = now
+        target = getattr(getattr(m, "reply_to_message", None), "from_user", None)
+        if not target or target.is_bot:
+            await reply_ui(m, "🤫 برای نجوا، روی پیام گیرنده ریپلای کن و «نجوا» بنویس. سپس دکمه نوشتن نجوا را بزن.\n"
+                              "اول از BotFather گزینه /setinline را برای ربات فعال کن.")
+            return
+        button = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✍️ نوشتن نجوا", switch_inline_query_current_chat=f"{target.id} ")
+        ]])
+        await reply_ui(m, "🤫 نجوا را با دکمه زیر بنویس؛ متن آن در گروه نمایش داده نمی‌شود.", reply_markup=button)
+
+    def save_whisper(self, sender_id: int, recipient_id: int, body: str) -> str:
+        token = secrets.token_urlsafe(12)
+        now = int(time.time())
+        self.store.db.execute("DELETE FROM group_whispers WHERE expires_at<?", (now,))
+        self.store.db.execute(
+            "INSERT INTO group_whispers(token,sender_id,recipient_id,body,expires_at) VALUES(?,?,?,?,?)",
+            (token, sender_id, recipient_id, body, now+WHISPER_SECONDS),
+        )
+        return token
+
+    async def on_inline_query(self, update, ctx):
+        q = update.inline_query
+        if not q or q.from_user.is_bot:
+            return
+        # Incoming inline queries must originate from a group composer.
+        if getattr(q, "chat_type", None) not in ("group", "supergroup"):
+            await q.answer([], cache_time=0, is_personal=True)
+            return
+        match = re.fullmatch(r"\s*(\d{1,20})\s+(.+?)\s*", q.query or "", flags=re.S)
+        if not match:
+            await q.answer([], cache_time=0, is_personal=True)
+            return
+        recipient = int(match.group(1))
+        body = match.group(2).strip()
+        if recipient <= 0 or recipient == q.from_user.id or not body or len(body) > MAX_WHISPER_LEN:
+            await q.answer([], cache_time=0, is_personal=True)
+            return
+        token = self.save_whisper(q.from_user.id, recipient, body)
+        article = InlineQueryResultArticle(
+            id=token,
+            title="🤫 فرستادن نجوا (متن مخفی)",
+            description="فقط فرستنده و گیرنده می‌توانند با دکمه متن را ببینند.",
+            input_message_content=InputTextMessageContent(
+                "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود."
+            ),
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🔐 خواندن نجوا", callback_data=f"ws:{token}")
+            ]]),
+        )
+        await q.answer([article], cache_time=0, is_personal=True)
+
+    async def on_whisper_click(self, update, ctx):
+        q = update.callback_query
+        # Telegram sends inline_message_id (NOT message/chat_id) for callbacks
+        # from inline results. Never rely on q.message for these buttons.
+        if not getattr(q, "inline_message_id", None):
+            msg = getattr(q, "message", None)
+            if not msg or msg.chat.type not in ("group", "supergroup"):
+                await q.answer("نجوا فقط در گروه قابل خواندن است.", show_alert=True)
+                return
+        token = (q.data or "")[3:]
+        row = self.store.db.one(
+            "SELECT sender_id,recipient_id,body,expires_at FROM group_whispers WHERE token=?", (token,)
+        )
+        if not row or row["expires_at"] < int(time.time()):
+            await q.answer("⏳ مهلت این نجوا تمام شده است.", show_alert=True)
+            return
+        if q.from_user.id not in (row["sender_id"], row["recipient_id"]):
+            await q.answer("🔒 این نجوا برای شما نیست.", show_alert=True)
+            return
+        # CallbackQuery from an inline result doesn't carry chat_id, so
+        # checking group membership here is impossible. Sender/recipient IDs
+        # are enforced instead; text is never in the public message.
+        await q.answer(row["body"], show_alert=True)

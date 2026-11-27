@@ -13,6 +13,7 @@ from telegram.error import TelegramError
 from .config import _read_env_file
 from .group_features import GroupFun, SpamGuard, activity_stats, activity_top, activity_details
 from .group_lists import GroupLists
+from .group_extras import GroupExtras
 from .message_style import reply_ui, format_message
 from .store import Actor, MISSING, k_enabled
 from .text import has_link, norm
@@ -66,6 +67,8 @@ GROUP_TEXT_ALIASES = {
     "special_add": ("ویژه کن", "special add", "special_add"),
     "special_remove": ("رفع ویژه", "special remove", "special_remove"),
     "ping": ("پینگ", "پنگ", "ping"),
+    "delete": ("حذف", "delete", "purge", "del"),
+    "spam": ("اسپم", "spam"),
 }
 
 # نام‌های طولانی‌تر باید اول بررسی شوند؛ «قفل لینک» نباید «قفل گروه» اجرا کند.
@@ -94,6 +97,7 @@ class AdvancedHandlers:
         self.last_ai = {}
         self.last_notice = {}
         self.lists = GroupLists(store)
+        self.extras = GroupExtras(store, auth)
 
     def active_group(self, update):
         chat = update.effective_chat
@@ -699,6 +703,8 @@ class AdvancedHandlers:
             "• رفع بن / unban — برداشتن بن\n"
             "• سکوت / mute 10 — سکوت به دقیقه\n"
             "• رفع سکوت / unmute — پایان محدودیت\n"
+            "• حذف / delete — حذف پیام با ریپلای\n"
+            "• حذف ۱۲ / delete 12 — حذف پیام‌های اخیر\n"
             "• ایدی / id — مشخصات و فعالیت\n\n"
             "🔒 امنیت گروه\n"
             "• قفل گروه / lock — بستن چت\n"
@@ -708,7 +714,9 @@ class AdvancedHandlers:
             "🎮 سرگرمی\n"
             "• جوک / joke     • بازی / game\n"
             "• شعر / poem   • چیستان / riddle\n"
-            "• جرئت / dare  • حقیقت / truth\n\n"
+            "• جرئت / dare  • حقیقت / truth\n"
+            "• اسپم / spam — چهار تبریک در یک پیام، با ریپلای\n"
+            "• نجوا / whisper — نجوا با دکمه Inline، برای همه اعضا\n\n"
             "📊 آمار و فهرست‌ها\n"
             "• آمار / stats   • رتبه بندی / top\n"
             "• لیست مدیران / list_admins\n"
@@ -723,7 +731,7 @@ class AdvancedHandlers:
             "• کاربرد / advanced — همین راهنما\n"
             "• تنظیمات گروه / group_settings\n\n"
             "ℹ️ فرمان فارسی را بدون / بنویس. برای عملیات روی عضو، روی پیام او ریپلای کن. "
-            "فقط مدیران و مالک گروه پاسخ می‌گیرند.",
+            "فرمان‌های مدیریتی مخصوص مدیران هستند؛ «نجوا» برای همه اعضا است.",
             reply_markup=group_menu()
         )
 
@@ -871,6 +879,12 @@ class AdvancedHandlers:
     async def cmd_special_remove(self, update, ctx):
         if await self._admin(update):
             await self.lists.set_special(update, ctx, enable=False)
+
+    async def cmd_delete(self, update, ctx):
+        await self.extras.delete(update, ctx)
+
+    async def cmd_spam(self, update, ctx):
+        await self.extras.congrats(update, ctx)
 
     async def maybe_persian(self, update, ctx) -> bool:
         """فرمان‌های متنیِ دو‌زبانه؛ دسترسی فقط مدیران واقعی همین گروه."""

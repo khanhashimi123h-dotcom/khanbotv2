@@ -6,7 +6,7 @@ import logging
 from telegram import Update
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, CommandHandler, ContextTypes,
-                          MessageHandler, filters)
+                          MessageHandler, InlineQueryHandler, filters)
 
 from .advanced_handlers import AdvancedHandlers
 from .group_features import record_activity
@@ -34,7 +34,7 @@ ADVANCED_COMMANDS = (
     "antispam", "antilink", "joke", "poem", "truth", "dare", "riddle", "quiz",
     "answer", "stats", "top", "ai", "advanced", "badsticker", "goodsticker", "ping",
     "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",
-    "special_add", "special_remove",
+    "special_add", "special_remove", "delete", "spam",
 )
 # alias اسلش انگلیسی: /game مانند /quiz و /profile مانند /id عمل می‌کند.
 EXTRA_SLASH_ALIASES = {
@@ -42,6 +42,7 @@ EXTRA_SLASH_ALIASES = {
     "instructions": "advanced", "ranking": "top",
     "listadmins": "list_admins", "listowners": "list_owners",
     "listbans": "list_bans", "listmutes": "list_mutes", "listspecial": "list_special",
+    "purge": "delete", "del": "delete",
 }
 PRIVATE_TEXT_ALIASES = {
     "پنل": "panel", "panel": "panel",
@@ -231,6 +232,7 @@ class Handlers:
         if not self.group_ok(chat):
             return
         record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "")
+        self.advanced.extras.record(chat.id, m.message_id)
 
     async def maybe_basic_group_text(self, update, ctx) -> bool:
         """فرمان‌های عمومی گروه به فارسی یا انگلیسیِ بدون اسلش."""
@@ -275,6 +277,10 @@ class Handlers:
             # اعضای عادی همچنان برای ضداسپم بررسی و در آمار شمارش می‌شوند.
             if await self.advanced.inspect(update):
                 return
+            # نجوا تنها استثنای اعضای عادی است؛ متن خصوصی هرگز در گروه نوشته نمی‌شود.
+            if norm(text) in ("نجوا", "whisper"):
+                await self.advanced.extras.whisper_help(update, ctx)
+                return
             # تنها فرمان ادمین واقعی اجرا می‌شود، بدون هیچ پاسخ به عضو عادی.
             if not await self.allowed_user(update):
                 return
@@ -313,6 +319,9 @@ class Handlers:
     async def on_callback(self, update: Update, ctx):
         q = update.callback_query
         data, u, msg = q.data or "", q.from_user, q.message
+        if data.startswith("ws:"):
+            await self.advanced.extras.on_whisper_click(update, ctx)
+            return
         if not await self.allowed_user(update):
             await q.answer()  # خاتمهٔ انیمیشن دکمه بدون هیچ پاسخ عمومی
             return
@@ -385,6 +394,8 @@ class Handlers:
         # group=-1 باعث می‌شود فرمان‌هایی که در گروه اجرا می‌شوند نیز در آمار حساب شوند.
         app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,
                                        self.on_activity), group=-1)
+        app.add_handler(CommandHandler("whisper", self.advanced.extras.whisper_help))
+        app.add_handler(InlineQueryHandler(self.advanced.extras.on_inline_query))
         app.add_handler(CallbackQueryHandler(self.on_callback))
         app.add_handler(ChatMemberHandler(self.on_my_member, ChatMemberHandler.MY_CHAT_MEMBER))
         app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS | filters.StatusUpdate.LEFT_CHAT_MEMBER,
