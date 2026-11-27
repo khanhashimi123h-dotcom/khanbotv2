@@ -38,7 +38,7 @@ class AdminMixin:
         kb.append(last)
         kb.append([B("✖️ بستن", "p:close")])
         who = "صاحب ربات" if level == "owner" else "مدیر ربات"
-        return Reply(f"👑 پنل KHAN BOT — {who}\n{len(groups)} گروه فعال • {len(rules)} قانون\nیکی از بخش‌ها را انتخاب کنید:", kb)
+        return Reply(f"👑 پنل مدیریت — {who}\n{len(groups)} گروه فعال • {len(rules)} قانون\nیکی از بخش‌ها را انتخاب کنید:", kb)
 
     async def c_main(self, ctx: PCtx) -> Reply:
         ctx.st.pop("await", None)

@@ -309,7 +309,7 @@ class AdvancedHandlers:
                     "DELETE FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
                     (chat.id, target),
                 )
-            await reply_ui(m, f"✅ کاربر {target} از مقام مدیریتی KHAN BOT عزل شد.")
+            await reply_ui(m, f"✅ کاربر {target} از مقام مدیریتی عزل شد.")
         except TelegramError as exc:
             log.warning("demote failed: %s", type(exc).__name__)
             await reply_ui(m, "❌ عزل انجام نشد. ربات ممکن است مجوز کافی برای عزل این ادمین را نداشته باشد.")
@@ -328,7 +328,7 @@ class AdvancedHandlers:
                 return  # فقط مالک واقعی تلگرام می‌تواند نقش افتخاری بدهد
             target = self._target_id(m, ctx)
             if not target:
-                await reply_ui(m, "روی پیام یک ادمین ریپلای کن و «مالک» بنویس. این فقط عنوان داخلی KHAN BOT است.")
+                await reply_ui(m, "روی پیام یک ادمین ریپلای کن و «مالک» بنویس. این فقط عنوان افتخاری داخل ربات است.")
                 return
             target_member = await ctx.bot.get_chat_member(chat.id, target)
             if target_member.status != "administrator":
@@ -342,7 +342,7 @@ class AdvancedHandlers:
                 "VALUES(?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
                 "title=excluded.title,assigned_by=excluded.assigned_by,updated_at=excluded.updated_at",
                 (chat.id, target, "مالک افتخاری", caller.id, int(time.time())))
-            await reply_ui(m, "🎖️ نقش «مالک افتخاری» در KHAN BOT ثبت شد. «مالک واقعی تلگرام» تغییر نکرد و دسترسی جدیدی هم داده نشد.")
+            await reply_ui(m, "🎖️ نقش «مالک افتخاری» در ربات ثبت شد. «مالک واقعی تلگرام» تغییر نکرد و دسترسی جدیدی هم داده نشد.")
         except TelegramError:
             log.exception("honorary owner")
             await reply_ui(m, "❌ نتوانستم نقش مدیر را بررسی کنم.")
@@ -712,7 +712,7 @@ class AdvancedHandlers:
                     headers={"Authorization": f"Bearer {api_key}"},
                     json={"model": model, "max_tokens": 230,
                           "messages": [
-                             {"role": "system", "content": "تو KHAN BOT هستی؛ ربات سرگرمی گروه تلگرام. به فارسی دری با لحن محترمانه، شوخ‌طبع و کوتاه جواب بده. از درخواست‌های آسیب‌رسان دوری کن."},
+                             {"role": "system", "content": "تو یک ربات سرگرمی گروه تلگرام هستی. به فارسی دری با لحن محترمانه، شوخ‌طبع و کوتاه جواب بده. از درخواست‌های آسیب‌رسان دوری کن."},
                              {"role": "user", "content": question},
                           ]})
             if response.status_code != 200:

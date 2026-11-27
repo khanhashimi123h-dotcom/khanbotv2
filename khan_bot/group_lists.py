@@ -78,7 +78,7 @@ class GroupLists:
         cid = update.effective_chat.id
         rows = self.db.all("SELECT user_id FROM group_actions WHERE chat_id=? AND action='ban' "
                            "ORDER BY updated_at DESC LIMIT 60", (cid,))
-        lines = ["🚫 لیست بن‌های ثبت‌شده توسط KHAN BOT:"]
+        lines = ["🚫 لیست بن‌های ثبت‌شده توسط ربات:"]
         lines.extend(f"{i}. {self._display(cid, r['user_id'])}" for i, r in enumerate(rows, 1))
         if not rows:
             lines.append("هنوز موردی از زمان این به‌روزرسانی ثبت نشده است.")
@@ -91,7 +91,7 @@ class GroupLists:
                         "AND expires_at>0 AND expires_at<=?", (cid, now))
         rows = self.db.all("SELECT user_id,expires_at FROM group_actions WHERE chat_id=? AND action='mute' "
                            "ORDER BY updated_at DESC LIMIT 60", (cid,))
-        lines = ["🔇 لیست سکوت‌های ثبت‌شده توسط KHAN BOT:"]
+        lines = ["🔇 لیست سکوت‌های ثبت‌شده توسط ربات:"]
         for i, r in enumerate(rows, 1):
             remain = "نامحدود" if not r["expires_at"] else f"حدود {max(1, (r['expires_at']-now+59)//60)} دقیقه باقی"
             lines.append(f"{i}. {self._display(cid, r['user_id'])} — {remain}")
@@ -103,7 +103,7 @@ class GroupLists:
     async def special(self, update, ctx):
         cid = update.effective_chat.id
         rows = self.db.all("SELECT user_id FROM group_special_members WHERE chat_id=? ORDER BY updated_at DESC LIMIT 60", (cid,))
-        lines = ["⭐ لیست ویژه KHAN BOT:"]
+        lines = ["⭐ لیست اعضای ویژه:"]
         lines.extend(f"{i}. {self._display(cid, r['user_id'])}" for i, r in enumerate(rows, 1))
         if not rows:
             lines.append("هنوز کسی ویژه نشده است. مالک گروه روی پیام فرد ریپلای کند و بنویسد «ویژه کن».")

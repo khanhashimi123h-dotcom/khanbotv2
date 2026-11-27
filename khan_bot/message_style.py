@@ -7,7 +7,7 @@ by the owner are deliberately NOT passed through this formatter.
 from __future__ import annotations
 
 MAX_REPLY_CHARS = 4000
-BRAND = "🤖 KHAN BOT"
+BRAND = ""  # No repeated brand title in replies
 DIVIDER = "━━━━━━━━━━━━━━"
 
 
@@ -39,7 +39,8 @@ def format_message(text: str, *, topic: str | None = None) -> str:
     body = str(text or "").strip()
     if not body:
         return ""
-    if body.startswith(BRAND + "\n"):
+    # If this text is already formatted, do not add a second heading.
+    if f"\n{DIVIDER}\n\n" in body[:120] and body.startswith(("🏓 ", "📋 ", "📊 ", "🔒 ", "🛡️ ", "👑 ", "🎮 ", "📖 ", "⚠️ ", "📌 ")):
         return body[:MAX_REPLY_CHARS]
     title = topic or _topic(body)
     # Only normalize excessive empty lines, never reflow poetry or user names.
@@ -57,7 +58,7 @@ def format_message(text: str, *, topic: str | None = None) -> str:
         body = body.replace("\n" + mark, "\n\n" + mark)
     while "\n\n\n" in body:
         body = body.replace("\n\n\n", "\n\n")
-    header = f"{BRAND}\n{DIVIDER}\n{title}\n\n"
+    header = f"{title}\n{DIVIDER}\n\n"
     remaining = MAX_REPLY_CHARS - len(header)
     if len(body) > remaining:
         suffix = "\n… ادامه نمایش داده نشد"

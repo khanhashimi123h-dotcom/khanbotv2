@@ -144,7 +144,7 @@ class Handlers:
             log.warning("start failed: %s", res.text)
             # پیام سفارشی ممکن است پاک/غیرفعال شده باشد؛ یک پاسخ پیش‌فرض بده.
             await reply_ui(update.effective_message, 
-                "🤖 سلام! من KHAN BOT هستم. در گروه برای محافظت و سرگرمی فعالیت می‌کنم.\n"
+                "🤖 سلام! برای محافظت و سرگرمی در گروه فعالیت می‌کنم.\n"
                 "برای فرمان‌های من /advanced را در گروه بفرست.\n"
                 "مدیر گروه می‌تواند /group_settings را باز کند."
             )
