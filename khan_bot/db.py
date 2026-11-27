@@ -74,7 +74,26 @@ CREATE TABLE IF NOT EXISTS group_honorary_roles(
     PRIMARY KEY(chat_id, user_id));
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4)]
+SCHEMA_V5 = """
+CREATE TABLE IF NOT EXISTS group_actions(
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('ban','mute')),
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    by_user INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, user_id, action)
+);
+CREATE TABLE IF NOT EXISTS group_special_members(
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    by_user INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, user_id)
+);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5)]
 
 
 class DB:
