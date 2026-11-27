@@ -264,7 +264,7 @@ class Handlers:
             elif code == "lockhelp":
                 await msg.reply_text("🔒 قفل گروه: «قفل گروه»\n🔓 رفع قفل: «رفع قفل»")
             elif code == "promotehelp":
-                await msg.reply_text("👑 روی پیام عضو ریپلای کن و «ترفیع» بفرست.\n«مالک» فقط عنوان افتخاری است و مالکیت واقعی را تغییر نمی‌دهد.")
+                await msg.reply_text("👑 روی پیام عضو ریپلای کن و «ترفیع» بفرست.\nبرای عزل ادمین روی پیام او ریپلای کن و «عزل» بنویس.\n«مالک» فقط عنوان افتخاری است و مالکیت واقعی را تغییر نمی‌دهد.")
             return
         if data.startswith("p:"):
             if not msg or msg.chat.type != "private":
@@ -304,9 +304,11 @@ class Handlers:
     def register(self, app: Application):
         for name in ("start", "panel", "cancel", "id", "help", "rules", "warn", "setrules", "setwelcome", "group_settings"):
             app.add_handler(CommandHandler(name, self.admin_command(getattr(self, "cmd_" + name))))
-        for name in ("ban", "unban", "promote", "owner", "mute", "unmute", "lock", "unlock", "antispam", "antilink",
+        for name in ("ban", "unban", "promote", "demote", "owner", "mute", "unmute", "lock", "unlock", "antispam", "antilink",
                      "joke", "poem", "truth", "dare", "riddle", "quiz", "answer",
-                     "stats", "top", "ai", "advanced", "badsticker", "goodsticker"):
+                     "stats", "top", "ai", "advanced", "badsticker", "goodsticker",
+                     "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",
+                     "special_add", "special_remove"):
             app.add_handler(CommandHandler(name, self.admin_command(getattr(self.advanced, "cmd_" + name))))
         # group=-1 باعث می‌شود فرمان‌هایی که در گروه اجرا می‌شوند نیز در آمار حساب شوند.
         app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,
