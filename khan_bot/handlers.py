@@ -1,0 +1,321 @@
+"""اتصال به تلگرام: تبدیل به‌روزرسانی‌ها به رویداد و فرستادن پاسخ‌ها."""
+from __future__ import annotations
+
+import logging
+
+from telegram import Update
+from telegram.error import BadRequest, TelegramError
+from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, CommandHandler, ContextTypes,
+                          MessageHandler, filters)
+
+from .advanced_handlers import AdvancedHandlers
+from .group_features import record_activity
+from .buttons import handle_callback_data
+from .group_panel import GroupPanel
+from .panel import Panel
+from .panel_base import Reply
+from .registry import RESERVED_COMMANDS, Event
+from .store import Actor
+from .text import has_link
+from .tg_gateway import to_markup
+
+log = logging.getLogger("khan_bot.handlers")
+
+
+class Handlers:
+    def __init__(self, store, auth, engine, panel: Panel, gpanel: GroupPanel, gw):
+        self.store, self.auth, self.engine, self.panel, self.gpanel, self.gw = store, auth, engine, panel, gpanel, gw
+        self.advanced = AdvancedHandlers(store, auth, gw)
+
+    # ---------------------------------------------------------------- ابزار
+    @staticmethod
+    def actor(u) -> Actor:
+        return Actor(u.id, u.full_name or str(u.id))
+
+    @staticmethod
+    def kind(chat) -> str:
+        return "private" if chat.type == "private" else "group"
+
+    def event(self, update: Update, etype="message", user=None, text=None) -> Event:
+        m, chat, u = update.effective_message, update.effective_chat, user or update.effective_user
+        t = m.text or m.caption or "" if text is None else text
+        ents = list(m.entities or []) + list(m.caption_entities or [])
+        link = any(e.type in ("url", "text_link") for e in ents) or has_link(t)
+        return Event(etype, chat.id, self.kind(chat), chat.title or "", u.id, u.first_name or u.full_name or "",
+                     u.username, text=t, message_id=m.message_id, has_link=link)
+
+    async def show(self, update: Update, reply: Reply):
+        chat = update.effective_chat.id
+        await self.send_reply(chat, reply)
+
+    async def send_reply(self, chat_id: int, reply: Reply):
+        if reply.text:
+            await self.gw.send_message(chat_id, reply.text[:4000], buttons=reply.kb or None)
+        for o in reply.outs:
+            await self.gw.send_message(chat_id, o.text, photo=o.photo, buttons=o.kb)
+
+    def group_ok(self, chat) -> bool:
+        if chat.type == "private":
+            return True
+        self.store.upsert_group(chat.id, chat.title or "")
+        g = self.store.get_group(chat.id)
+        return bool(g and g.active)
+
+    # ---------------------------------------------------------------- حفاظت از پاسخ‌ها؛ در گروه فقط مدیر واقعی
+    async def allowed_user(self, update) -> bool:
+        chat, user = update.effective_chat, update.effective_user
+        if not chat or not user or user.is_bot:
+            return False
+        if chat.type == "private":
+            # استثنا: پنل خصوصی فقط برای صاحب ربات و مدیر پنل تعریف‌شده.
+            return self.auth.panel_level(user.id) is not None
+        if chat.type not in ("group", "supergroup") or not self.group_ok(chat):
+            return False
+        return await self.auth.is_group_staff(chat.id, user.id)
+
+    def admin_command(self, func):
+        async def guarded(update, ctx):
+            if await self.allowed_user(update):
+                return await func(update, ctx)
+        return guarded
+
+    # ---------------------------------------------------------------- فرمان‌ها
+    async def cmd_start(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+        chat = update.effective_chat
+        if chat.type not in ("private", "group", "supergroup"):
+            return
+        if chat.type != "private" and not self.group_ok(chat):
+            await update.effective_message.reply_text("⚠️ این گروه در تنظیمات ربات غیرفعال شده است.")
+            return
+        res = await self.engine.show_message("start", self.event(update), reply=(chat.type != "private"))
+        if not res.ok:
+            log.warning("start failed: %s", res.text)
+            # پیام سفارشی ممکن است پاک/غیرفعال شده باشد؛ یک پاسخ پیش‌فرض بده.
+            await update.effective_message.reply_text(
+                "🤖 سلام! من KHAN BOT هستم. در گروه برای محافظت و سرگرمی فعالیت می‌کنم.\n"
+                "برای فرمان‌های من /advanced را در گروه بفرست.\n"
+                "مدیر گروه می‌تواند /group_settings را باز کند."
+            )
+
+    async def cmd_panel(self, update: Update, ctx):
+        if update.effective_chat.type != "private":
+            await update.effective_message.reply_text("پنل مدیریت را فقط در چت خصوصی با ربات می‌توانید باز کنید.")
+            return
+        await self.show(update, await self.panel.open(self.actor(update.effective_user)))
+
+    async def cmd_cancel(self, update: Update, ctx):
+        if update.effective_chat.type == "private":
+            await self.show(update, await self.panel.cancel(self.actor(update.effective_user)))
+
+    async def cmd_id(self, update: Update, ctx):
+        if update.effective_chat.type == "private":
+            await update.effective_message.reply_text(f"آیدی عددی شما: {update.effective_user.id}")
+            return
+        await self.advanced.cmd_profile(update, ctx)
+
+    async def _simple(self, update: Update, key: str, feature: str = None):
+        chat = update.effective_chat
+        if chat.type == "channel" or not self.group_ok(chat):
+            return
+        if chat.type != "private" and feature and not self.store.feature_enabled(chat.id, feature):
+            return
+        await self.engine.show_message(key, self.event(update), reply=True)
+
+    async def cmd_help(self, update, ctx):
+        await self._simple(update, "help")
+
+    async def cmd_rules(self, update, ctx):
+        await self._simple(update, "rules", "rules_cmd")
+
+    async def cmd_warn(self, update: Update, ctx):
+        chat, m = update.effective_chat, update.effective_message
+        if chat.type == "private" or not self.group_ok(chat):
+            return
+        if not self.store.feature_enabled(chat.id, "warn"):
+            return
+        if not await self.auth.is_group_staff(chat.id, update.effective_user.id):
+            await m.reply_text("فقط مدیران گروه می‌توانند اخطار بدهند.")
+            return
+        if not m.reply_to_message or m.reply_to_message.from_user.is_bot:
+            await m.reply_text("برای اخطار دادن، روی پیام کاربر ریپلای کنید و /warn بفرستید.")
+            return
+        target = m.reply_to_message.from_user
+        ev = Event("message", chat.id, "group", chat.title or "", target.id, target.first_name or "", target.username,
+                   text="", message_id=m.reply_to_message.message_id)
+        res = await self.engine.warn(ev)
+        if not res.ok:
+            await m.reply_text("❌ " + res.text)
+
+    async def _setmsg(self, update: Update, key: str):
+        chat, m = update.effective_chat, update.effective_message
+        if chat.type == "private":
+            return
+        text = (m.text or "").split(None, 1)
+        out = await self.gpanel.set_message(chat.id, self.actor(update.effective_user), key, text[1] if len(text) > 1 else "")
+        await m.reply_text(out)
+
+    async def cmd_setrules(self, update, ctx):
+        await self._setmsg(update, "rules")
+
+    async def cmd_setwelcome(self, update, ctx):
+        await self._setmsg(update, "welcome")
+
+    async def cmd_group_settings(self, update: Update, ctx):
+        chat = update.effective_chat
+        if chat.type == "private" or not self.group_ok(chat):
+            return
+        r = await self.gpanel.open(chat.id, self.actor(update.effective_user))
+        if r.alert:
+            await update.effective_message.reply_text(r.alert)
+        else:
+            await self.send_reply(chat.id, r)
+
+    # ---------------------------------------------------------------- فعالیت گروه (پیام‌ها و فرمان‌ها، فقط یک بار)
+    async def on_activity(self, update: Update, ctx):
+        m, chat, u = update.effective_message, update.effective_chat, update.effective_user
+        if not m or not chat or not u or u.is_bot or chat.type not in ("group", "supergroup"):
+            return
+        if not self.group_ok(chat):
+            return
+        record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "")
+
+    # ---------------------------------------------------------------- پیام‌های عادی
+    async def on_message(self, update: Update, ctx):
+        m, chat, u = update.effective_message, update.effective_chat, update.effective_user
+        if not m or not u or u.is_bot or chat.type == "channel":
+            return
+        text = m.text or m.caption or ""
+        first = text.split(None, 1)[0].lstrip("/").split("@")[0].lower() if text.startswith("/") else ""
+        if first in RESERVED_COMMANDS:
+            return
+        if chat.type == "private":
+            if not await self.allowed_user(update):
+                return
+            photo = m.photo[-1].file_id if m.photo else None
+            fwd = None
+            origin = getattr(m, "forward_origin", None)
+            if origin is not None and getattr(origin, "sender_user", None):
+                fwd = origin.sender_user.id
+            reply = await self.panel.text_input(self.actor(u), text or None, photo, fwd)
+            if reply is not None:
+                await self.send_reply(chat.id, reply)
+                return
+        elif not self.group_ok(chat):
+            return
+        else:
+            # اعضای عادی همچنان برای ضداسپم بررسی و در آمار شمارش می‌شوند.
+            if await self.advanced.inspect(update):
+                return
+            # تنها فرمان ادمین واقعی اجرا می‌شود، بدون هیچ پاسخ به عضو عادی.
+            if not await self.allowed_user(update):
+                return
+            if await self.advanced.maybe_persian(update, ctx):
+                return
+        if chat.type == "private" and not await self.allowed_user(update):
+            return
+        if not text:
+            return
+        await self.engine.run(self.event(update))
+
+    async def on_service(self, update: Update, ctx):
+        chat, m = update.effective_chat, update.effective_message
+        if chat.type == "private" or not self.group_ok(chat):
+            return
+        # گروه فقط پاسخ مدیران را می‌دهد، پس پیام خوش‌آمدگویی خودکار برای اعضا غیرفعال است.
+        if self.store.feature_enabled(chat.id, "clean_service"):
+            try:
+                perms = await self.gw.bot_permissions(chat.id)
+                if perms.can_delete:
+                    await self.gw.delete_message(chat.id, m.message_id)
+            except Exception as e:   # خطا نباید ربات را از کار بیندازد
+                log.info("پاک‌کردن پیام سیستمی نشد: %s", e)
+
+    async def on_my_member(self, update: Update, ctx):
+        c = update.my_chat_member
+        if c.chat.type in ("group", "supergroup"):
+            if c.new_chat_member.status in ("member", "administrator"):
+                self.store.upsert_group(c.chat.id, c.chat.title or "")
+            else:
+                self.store.set_present(c.chat.id, False)
+
+    # ---------------------------------------------------------------- دکمه‌ها
+    async def on_callback(self, update: Update, ctx):
+        q = update.callback_query
+        data, u, msg = q.data or "", q.from_user, q.message
+        if not await self.allowed_user(update):
+            await q.answer()  # خاتمهٔ انیمیشن دکمه بدون هیچ پاسخ عمومی
+            return
+        if data.startswith("kh:"):
+            await q.answer()
+            if not msg or msg.chat.type not in ("group", "supergroup"):
+                return
+            from .khan_ui import group_menu
+            code = data[3:]
+            if code == "joke":
+                await self.advanced.cmd_joke(update, ctx)
+            elif code == "quiz":
+                await self.advanced.cmd_quiz(update, ctx)
+            elif code == "stats":
+                await self.advanced.cmd_stats(update, ctx)
+            elif code == "top":
+                await self.advanced.cmd_top(update, ctx)
+            elif code == "instructions":
+                await self.advanced.cmd_advanced(update, ctx)
+            elif code == "lockhelp":
+                await msg.reply_text("🔒 قفل گروه: «قفل گروه»\n🔓 رفع قفل: «رفع قفل»")
+            elif code == "promotehelp":
+                await msg.reply_text("👑 روی پیام عضو ریپلای کن و «ترفیع» بفرست.\n«مالک» فقط عنوان افتخاری است و مالکیت واقعی را تغییر نمی‌دهد.")
+            return
+        if data.startswith("p:"):
+            if not msg or msg.chat.type != "private":
+                await q.answer("پنل فقط در چت خصوصی کار می‌کند.", show_alert=True)
+                return
+            reply = await self.panel.callback(self.actor(u), data)
+        elif data.startswith("g:"):
+            if not msg:
+                await q.answer()
+                return
+            reply = await self.gpanel.callback(msg.chat.id, self.actor(u), data)
+        elif data.startswith("bt:"):
+            chat = msg.chat
+            res = await handle_callback_data(self.engine, data, u.id, u.first_name or "", u.username, chat.id,
+                                             self.kind(chat), chat.title or "", msg.message_id)
+            await q.answer(res.alert, show_alert=bool(res.alert) and len(res.alert) > 60)
+            return
+        else:
+            await q.answer()
+            return
+        await q.answer(reply.alert, show_alert=bool(reply.alert)) if reply.alert else await q.answer()
+        if reply.text:
+            try:
+                await q.edit_message_text(reply.text[:4000], reply_markup=to_markup(reply.kb))
+            except BadRequest as e:
+                if "not modified" not in str(e).lower():
+                    raise
+            except TelegramError:
+                log.exception("ویرایش پیام پنل")
+        for o in reply.outs:
+            await self.gw.send_message(msg.chat.id, o.text, photo=o.photo, buttons=o.kb)
+
+    async def on_error(self, update, ctx: ContextTypes.DEFAULT_TYPE):
+        log.error("خطای کنترل‌نشده", exc_info=ctx.error)
+
+    # ---------------------------------------------------------------- ثبت
+    def register(self, app: Application):
+        for name in ("start", "panel", "cancel", "id", "help", "rules", "warn", "setrules", "setwelcome", "group_settings"):
+            app.add_handler(CommandHandler(name, self.admin_command(getattr(self, "cmd_" + name))))
+        for name in ("ban", "unban", "promote", "owner", "mute", "unmute", "lock", "unlock", "antispam", "antilink",
+                     "joke", "poem", "truth", "dare", "riddle", "quiz", "answer",
+                     "stats", "top", "ai", "advanced", "badsticker", "goodsticker"):
+            app.add_handler(CommandHandler(name, self.admin_command(getattr(self.advanced, "cmd_" + name))))
+        # group=-1 باعث می‌شود فرمان‌هایی که در گروه اجرا می‌شوند نیز در آمار حساب شوند.
+        app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,
+                                       self.on_activity), group=-1)
+        app.add_handler(CallbackQueryHandler(self.on_callback))
+        app.add_handler(ChatMemberHandler(self.on_my_member, ChatMemberHandler.MY_CHAT_MEMBER))
+        app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS | filters.StatusUpdate.LEFT_CHAT_MEMBER,
+                                       self.on_service))
+        # همهٔ پیام‌ها: استیکر، GIF و فایل هم برای تشخیص سیل پیام شمرده می‌شوند.
+        app.add_handler(MessageHandler(filters.ALL & ~filters.StatusUpdate.ALL,
+                                       self.on_message), group=1)
+        app.add_error_handler(self.on_error)

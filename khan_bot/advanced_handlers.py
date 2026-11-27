@@ -1,0 +1,635 @@
+"""مدیریت و سرگرمی گروه؛ تمام عملیات حساس نیازمند مجوز است."""
+from __future__ import annotations
+
+import logging
+import os
+import time
+from datetime import datetime, timedelta, timezone
+
+import httpx
+from telegram import ChatPermissions, Update
+from telegram.error import TelegramError
+
+from .config import _read_env_file
+from .group_features import GroupFun, SpamGuard, activity_stats, activity_top, activity_details
+from .store import Actor, MISSING, k_enabled
+from .text import has_link, norm
+
+log = logging.getLogger("khan_bot.advanced")
+PERMISSION_KEYS = (
+    "can_send_messages", "can_send_audios", "can_send_documents", "can_send_photos",
+    "can_send_videos", "can_send_video_notes", "can_send_voice_notes", "can_send_polls",
+    "can_send_other_messages", "can_add_web_page_previews", "can_change_info",
+    "can_invite_users", "can_pin_messages", "can_manage_topics",
+)
+
+
+class AdvancedHandlers:
+    def __init__(self, store, auth, gw):
+        self.store, self.auth, self.gw = store, auth, gw
+        self.spam = SpamGuard()
+        self.fun = GroupFun(store)
+        self.last_ai = {}
+        self.last_notice = {}
+
+    def active_group(self, update):
+        chat = update.effective_chat
+        if not chat or chat.type not in ("group", "supergroup"):
+            return False
+        self.store.upsert_group(chat.id, chat.title or "")
+        info = self.store.get_group(chat.id)
+        return bool(info and info.active)
+
+    async def _admin(self, update):
+        if not self.active_group(update):
+            return False
+        if not await self.auth.is_group_staff(update.effective_chat.id, update.effective_user.id):
+            return False  # اعضای عادی هیچ پاسخی نمی‌گیرند
+        return True
+
+    async def _caller_permission(self, update, ctx, name: str) -> bool:
+        """عضویت مدیریتی کافی نیست؛ حق همان اقدام هم باید وجود داشته باشد."""
+        try:
+            member = await ctx.bot.get_chat_member(update.effective_chat.id, update.effective_user.id)
+            if member.status in ("creator", "owner"):
+                return True
+            if member.status == "administrator" and bool(getattr(member, name, False)):
+                return True
+            await update.effective_message.reply_text("⛔ مجوز این کار را نداری؛ مالک گروه باید دسترسی لازم را به تو بدهد.")
+        except TelegramError:
+            await update.effective_message.reply_text("⚠️ امکان بررسی مجوزهای تو نیست. اتصال تلگرام را بررسی کن.")
+        return False
+
+    async def _needed(self, update, permission: str):
+        try:
+            p = await self.gw.bot_permissions(update.effective_chat.id)
+            if not (p.can_restrict if permission == "restrict" else p.can_delete):
+                await update.effective_message.reply_text(
+                    "⚠️ ربات باید ادمین باشد و اجازهٔ «محدودکردن اعضا» داشته باشد."
+                    if permission == "restrict" else
+                    "⚠️ ربات باید ادمین باشد و اجازهٔ «حذف پیام‌ها» داشته باشد."
+                )
+                return False
+            return True
+        except Exception:
+            log.exception("بررسی دسترسی ربات")
+            await update.effective_message.reply_text("نتوانستم دسترسی‌های ربات را بررسی کنم. اتصال تلگرام را چک کن.")
+            return False
+
+    async def cmd_ban(self, update, ctx):
+        if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
+                or not await self._needed(update, "restrict")):
+            return
+        m, chat = update.effective_message, update.effective_chat
+        target = self._target_id(m, ctx)
+        if not target:
+            await m.reply_text("برای بن کردن روی پیام عضو ریپلای کن و «بن» یا /ban بفرست؛ یا /ban آیدی_عددی")
+            return
+        if target == update.effective_user.id:
+            await m.reply_text("نمی‌توانی خودت را بن کنی.")
+            return
+        try:
+            status = await self.gw.member_status(chat.id, target)
+            if status in ("administrator", "creator", "owner"):
+                await m.reply_text("مدیر یا مالک گروه را نمی‌توان بن کرد.")
+                return
+            await ctx.bot.ban_chat_member(chat.id, target)
+            await m.reply_text(f"✅ کاربر {target} بن شد.")
+        except TelegramError as exc:
+            log.warning("ban failed: %s", type(exc).__name__)
+            await m.reply_text("❌ بن انجام نشد. مجوزهای ربات، آیدی کاربر و اتصال تلگرام را بررسی کن.")
+        except Exception:
+            log.exception("ban")
+            await m.reply_text("❌ اجرای فرمان بن با مشکل مواجه شد.")
+
+    async def cmd_unban(self, update, ctx):
+        if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
+                or not await self._needed(update, "restrict")):
+            return
+        m, chat = update.effective_message, update.effective_chat
+        target = self._target_id(m, ctx)
+        if not target:
+            await m.reply_text("روی پیام شخص ریپلای کن و «رفع بن» بفرست؛ یا /unban آیدی_عددی")
+            return
+        try:
+            await ctx.bot.unban_chat_member(chat.id, target, only_if_banned=True)
+            await m.reply_text(f"✅ رفع بن {target} انجام شد. برای بازگشت باید دوباره وارد گروه شود.")
+        except TelegramError:
+            await m.reply_text("❌ رفع بن انجام نشد. آیدی و مجوزهای ربات را بررسی کن.")
+
+    @staticmethod
+    def _target_id(message, ctx):
+        replied = getattr(message, "reply_to_message", None)
+        if replied and getattr(replied, "from_user", None):
+            return replied.from_user.id
+        args = getattr(ctx, "args", None)
+        if args and args[0].isdigit():
+            return int(args[0])
+        text = norm(message.text or "").split()
+        return int(text[-1]) if len(text) > 1 and text[-1].isdigit() else None
+
+    async def cmd_promote(self, update, ctx):
+        """ارتقای عضو فعلی به ادمین پایه؛ فقط ادمینی که حق افزودن مدیر دارد."""
+        if not await self._admin(update):
+            return
+        m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
+        if chat.type != "supergroup":
+            await m.reply_text("⚠️ ارتقای مدیر توسط ربات فقط در سوپرگروه تلگرام پشتیبانی می‌شود؛ ابتدا گروه را به Supergroup تبدیل کن.")
+            return
+        try:
+            actor = await ctx.bot.get_chat_member(chat.id, caller.id)
+            if actor.status not in ("administrator", "creator", "owner"):
+                await m.reply_text("⛔ فقط مدیران خود گروه که حق افزودن مدیر دارند می‌توانند ترفیع بدهند.")
+                return
+            if actor.status == "administrator" and not getattr(actor, "can_promote_members", False):
+                await m.reply_text("⛔ مدیر فعلی اجازهٔ «افزودن مدیران / Add New Admins» ندارد.")
+                return
+            bot_me = await ctx.bot.get_me()
+            bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
+            if bot_admin.status != "administrator" or not getattr(bot_admin, "can_promote_members", False):
+                await m.reply_text("⚠️ ربات باید ادمین باشد و مجوز «Add New Admins» داشته باشد.")
+                return
+            target = self._target_id(m, ctx)
+            if not target:
+                await m.reply_text("روی پیام عضو ریپلای کن و «ترفیع» بنویس.")
+                return
+            if target in (caller.id, bot_me.id):
+                await m.reply_text("❌ نمی‌توانی خودت یا ربات را با این فرمان ترفیع بدهی.")
+                return
+            member = await ctx.bot.get_chat_member(chat.id, target)
+            if member.status in ("creator", "owner", "administrator"):
+                await m.reply_text("ℹ️ این شخص از قبل مدیر یا مالک گروه است.")
+                return
+            if member.status != "member":
+                await m.reply_text("❌ این آیدی عضو عادی فعال گروه نیست؛ اول باید به گروه بپیوندد.")
+                return
+            if getattr(member.user, "is_bot", False):
+                await m.reply_text("❌ ترفیع ربات‌های دیگر از این فرمان پشتیبانی نمی‌شود.")
+                return
+            # حداقل اختیارات: مدیر پایه، بدون قدرت بن یا ارتقای سایرین.
+            await ctx.bot.promote_chat_member(
+                chat_id=chat.id, user_id=target,
+                can_manage_chat=True, can_promote_members=False,
+                can_restrict_members=False, can_delete_messages=False,
+                can_change_info=False, can_invite_users=False,
+                can_pin_messages=False, can_manage_video_chats=False,
+                can_manage_topics=False,
+            )
+            await m.reply_text(f"✅ عضو {member.user.full_name} (آیدی {target}) به ادمین پایه ارتقا یافت.\nبرای دادن اختیارات بیشتر از تنظیمات مدیران گروه استفاده کن.")
+        except TelegramError as exc:
+            log.warning("promote failed: %s", exc)
+            await m.reply_text("❌ ارتقای ادمین انجام نشد. حق افزودن مدیران برای خودت و ربات، عضویت فرد و مجوزهای تلگرام را بررسی کن.")
+
+    async def cmd_owner(self, update, ctx):
+        """'مالک' یعنی نقش نمایشی داخل KHAN BOT، نه مالکیت واقعی گروه."""
+        if not self.active_group(update):
+            return
+        m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
+        try:
+            actor = await ctx.bot.get_chat_member(chat.id, caller.id)
+            if actor.status not in ("creator", "owner"):
+                return  # فقط مالک واقعی تلگرام می‌تواند نقش افتخاری بدهد
+            target = self._target_id(m, ctx)
+            if not target:
+                await m.reply_text("روی پیام یک ادمین ریپلای کن و «مالک» بنویس. این فقط عنوان داخلی KHAN BOT است.")
+                return
+            target_member = await ctx.bot.get_chat_member(chat.id, target)
+            if target_member.status != "administrator":
+                await m.reply_text("⚠️ اول عضو را با «ترفیع» ادمین کن؛ بعد نقش «مالک افتخاری» بده.")
+                return
+            if getattr(target_member.user, 'is_bot', False):
+                await m.reply_text("نقش مالک افتخاری را به ربات نمی‌دهم.")
+                return
+            self.store.db.execute(
+                "INSERT INTO group_honorary_roles(chat_id,user_id,title,assigned_by,updated_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
+                "title=excluded.title,assigned_by=excluded.assigned_by,updated_at=excluded.updated_at",
+                (chat.id, target, "مالک افتخاری", caller.id, int(time.time())))
+            await m.reply_text("🎖️ نقش «مالک افتخاری» در KHAN BOT ثبت شد. «مالک واقعی تلگرام» تغییر نکرد و دسترسی جدیدی هم داده نشد.")
+        except TelegramError:
+            log.exception("honorary owner")
+            await m.reply_text("❌ نتوانستم نقش مدیر را بررسی کنم.")
+
+    async def cmd_mute(self, update, ctx):
+        """سکوت پیش‌فرض ۳۰ دقیقه؛ برای مدت دیگر: سکوت ۱۰ (دقیقه)."""
+        if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
+                or not await self._needed(update, "restrict")):
+            return
+        m, cid = update.effective_message, update.effective_chat.id
+        replied = getattr(m, "reply_to_message", None)
+        target = getattr(getattr(replied, "from_user", None), "id", None)
+        if not target:
+            await m.reply_text("روی پیام عضو ریپلای کن و «سکوت» یا «سکوت ۱۰» بنویس. عدد یعنی دقیقه.")
+            return
+        if target == update.effective_user.id:
+            await m.reply_text("نمی‌توانی خودت را ساکت کنی.")
+            return
+        text = norm(m.text or "")
+        args = list(getattr(ctx, "args", None) or [])
+        if text.startswith("سکوت "):
+            args = text.split()[1:]
+        if args and (len(args) != 1 or not args[0].isdigit()):
+            await m.reply_text("مدت باید عدد دقیقه باشد؛ مثال: سکوت ۱۰")
+            return
+        minutes = int(args[0]) if args else 30
+        if not 1 <= minutes <= 10080:
+            await m.reply_text("مدت سکوت باید بین ۱ دقیقه تا ۷ روز باشد.")
+            return
+        try:
+            status = await self.gw.member_status(cid, target)
+            if status in ("administrator", "creator", "owner"):
+                await m.reply_text("مدیر یا مالک گروه را نمی‌توان ساکت کرد.")
+                return
+            await ctx.bot.restrict_chat_member(
+                chat_id=cid, user_id=target,
+                permissions=ChatPermissions(can_send_messages=False),
+                until_date=datetime.now(timezone.utc) + timedelta(minutes=minutes),
+                use_independent_chat_permissions=True)
+            await m.reply_text(f"🔇 عضو {target} برای {minutes} دقیقه ساکت شد.")
+        except TelegramError:
+            await m.reply_text("❌ سکوت انجام نشد. مجوزها و عضویت شخص را بررسی کن.")
+
+    async def cmd_unmute(self, update, ctx):
+        if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
+                or not await self._needed(update, "restrict")):
+            return
+        m, cid = update.effective_message, update.effective_chat.id
+        target = self._target_id(m, ctx)
+        if not target:
+            await m.reply_text("روی پیام عضو ریپلای کن و «رفع سکوت» بنویس.")
+            return
+        try:
+            # هنگام قفل گروه، رفع سکوت نباید قفل همگانی را دور بزند.
+            if self.store.get(cid, "security.locked", False):
+                await m.reply_text("🔒 گروه قفل است؛ اول «رفع قفل» بزن.")
+                return
+            original = (await ctx.bot.get_chat(cid)).permissions
+            if original is None:
+                await m.reply_text("❌ اجازه‌های پیش‌فرض گروه قابل خواندن نیستند؛ رفع سکوت انجام نشد.")
+                return
+            await ctx.bot.restrict_chat_member(
+                chat_id=cid, user_id=target,
+                permissions=ChatPermissions(**{k: getattr(original, k, None) for k in PERMISSION_KEYS}),
+                use_independent_chat_permissions=True)
+            await m.reply_text(f"🔊 سکوت عضو {target} برداشته شد (بر اساس مجوزهای عمومی گروه).")
+        except TelegramError:
+            await m.reply_text("❌ رفع سکوت انجام نشد؛ مجوزهای گروه را بررسی کن.")
+
+    async def cmd_profile(self, update, ctx):
+        """نمایش فعالیت عمومی داخل همان گروه؛ فقط مدیر گروه و فقط آمار ثبت شده."""
+        if not await self._admin(update):
+            return
+        m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
+        try:
+            caller_member = await ctx.bot.get_chat_member(chat.id, caller.id)
+        except TelegramError:
+            await m.reply_text("❌ نتوانستم مدیر بودن شما را بررسی کنم؛ اتصال تلگرام را چک کن.")
+            return
+        if caller_member.status not in ("creator", "owner", "administrator"):
+            await m.reply_text("⛔ نمایش گزارش «ایدی» مخصوص مدیران همین گروه است.")
+            return
+        target = self._target_id(m, ctx) or caller.id
+        replied = getattr(m, "reply_to_message", None)
+        user = getattr(replied, "from_user", None) if replied and replied.from_user and replied.from_user.id == target else None
+        if user is None:
+            try:
+                user = (await ctx.bot.get_chat_member(chat.id, target)).user
+            except TelegramError:
+                await m.reply_text("❌ اطلاعات این آیدی در گروه پیدا نشد. بهتر است روی پیام عضو ریپلای کنی و «ایدی» بنویسی.")
+                return
+        d = activity_details(self.store, chat.id, target)
+        name = user.full_name or d['name'] or str(target)
+        username = "@" + user.username if user.username else "ندارد"
+        last = (datetime.fromtimestamp(d['last_seen'], timezone.utc)
+                .astimezone(timezone(timedelta(minutes=self.store.tz)))
+                .strftime('%Y-%m-%d %H:%M') if d['last_seen'] else "هنوز ثبت نشده")
+        honorary = self.store.db.one(
+            "SELECT title FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
+        honorary_title = f"\n🎖️ نقش داخل ربات: {honorary['title']}" if honorary else ""
+        text = (
+            f"👤 پروفایل عضو گروه\n"
+            f"نام: {name[:80]}\nنام کاربری: {username}\n"
+            f"آیدی عددی: {target}{honorary_title}\n"
+            f"📊 فعالیت ثبت‌شده در همین گروه:\n"
+            f"امروز: {d['today']} پیام\nدیروز: {d['yesterday']} پیام\n"
+            f"۷ روز اخیر: {d['week']} پیام\n۳۰ روز اخیر: {d['month']} پیام\n"
+            f"مجموع پیام‌ها: {d['total']}\nروزهای فعال: {d['active_days']}\n"
+            f"امتیاز سرگرمی: {d['points']}\nآخرین فعالیت ثبت‌شده: {last} (وقت کابل/تنظیم ربات)\n"
+            "ℹ️ آمار فقط از زمان فعال بودن ثبت فعالیت ربات است؛ پیام‌های قدیمی یا خصوصی قابل بازیابی نیستند."
+        )
+        try:
+            photos = await ctx.bot.get_user_profile_photos(target, limit=1)
+            if photos.total_count and photos.photos:
+                await m.reply_photo(photos.photos[0][0].file_id, caption=text[:1024])
+            else:
+                await m.reply_text(text)
+        except TelegramError:
+            log.info("profile photo unavailable for %s", target)
+            await m.reply_text(text)
+
+    async def cmd_lock(self, update, ctx):
+        if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
+                or not await self._needed(update, "restrict")):
+            return
+        m, cid = update.effective_message, update.effective_chat.id
+        if self.store.get(cid, "security.locked", False):
+            await m.reply_text("🔒 گروه از قبل با ربات قفل است. برای بازکردن /unlock یا «باز کردن گروه» را بفرست.")
+            return
+        try:
+            original = (await ctx.bot.get_chat(cid)).permissions
+            if original is None:
+                await m.reply_text("اجازه‌های فعلی گروه قابل خواندن نبود؛ برای جلوگیری از تغییر اشتباه، قفل نکردم.")
+                return
+            saved = {key: getattr(original, key, None) for key in PERMISSION_KEYS}
+            # برای بازگرداندن دقیق مجوزها، مقادیر قبلی حفظ می‌شوند.
+            await ctx.bot.set_chat_permissions(cid, ChatPermissions(can_send_messages=False),
+                                               use_independent_chat_permissions=True)
+            self.store.apply_settings(str(cid), {"security.locked": True, "security.prior_perms": saved},
+                                      Actor(update.effective_user.id, update.effective_user.full_name), "قفل گروه")
+            await m.reply_text("🔒 گروه قفل شد؛ اعضای عادی فعلاً اجازهٔ پیام‌فرستادن ندارند.")
+        except TelegramError:
+            log.exception("group lock failed")
+            await m.reply_text("❌ قفل نشد. ربات باید اجازهٔ محدودکردن اعضا داشته باشد.")
+
+    async def cmd_unlock(self, update, ctx):
+        if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
+                or not await self._needed(update, "restrict")):
+            return
+        m, cid = update.effective_message, update.effective_chat.id
+        if not self.store.get(cid, "security.locked", False):
+            await m.reply_text("گروه با این ربات قفل نشده است.")
+            return
+        saved = self.store.get(cid, "security.prior_perms", None)
+        if not isinstance(saved, dict):
+            await m.reply_text("تنظیمات قبلی پیدا نشد؛ برای امنیت، مجوزها را خودکار تغییر ندادم.")
+            return
+        try:
+            permissions = ChatPermissions(**{k: v for k, v in saved.items() if k in PERMISSION_KEYS})
+            await ctx.bot.set_chat_permissions(cid, permissions, use_independent_chat_permissions=True)
+            self.store.apply_settings(str(cid), {"security.locked": False},
+                                      Actor(update.effective_user.id, update.effective_user.full_name), "باز کردن گروه")
+            await m.reply_text("🔓 قفل برداشته شد و مجوزهای قبلی گروه بازگردانده شد.")
+        except TelegramError:
+            log.exception("group unlock failed")
+            await m.reply_text("❌ باز کردن گروه نشد؛ مجوزهای ادمین ربات را بررسی کن.")
+
+    async def _toggle(self, update, ctx, feature: str, label: str):
+        if not await self._admin(update):
+            return
+        text = norm(update.effective_message.text or "")
+        args = list(getattr(ctx, "args", None) or [])
+        value = norm(args[0]) if args else ""
+        if value not in ("on", "off", "روشن", "خاموش"):
+            if text.endswith(" روشن"):
+                value = "روشن"
+            elif text.endswith(" خاموش"):
+                value = "خاموش"
+        if value not in ("on", "off", "روشن", "خاموش"):
+            is_on = self.store.feature_enabled(update.effective_chat.id, feature)
+            await update.effective_message.reply_text(
+                f"{label} اکنون {'روشن' if is_on else 'خاموش'} است. برای تغییر: /{ 'antispam' if feature == 'anti_spam' else 'antilink'} on یا off")
+            return
+        yes = value in ("on", "روشن")
+        self.store.apply_settings(str(update.effective_chat.id), {k_enabled(feature): yes},
+                                  Actor(update.effective_user.id, update.effective_user.full_name), f"{label}: {yes}")
+        await update.effective_message.reply_text(f"✅ {label} {'روشن' if yes else 'خاموش'} شد.")
+
+    async def cmd_antispam(self, update, ctx):
+        await self._toggle(update, ctx, "anti_spam", "ضد اسپم")
+
+    async def cmd_antilink(self, update, ctx):
+        await self._toggle(update, ctx, "anti_link", "قفل لینک")
+
+    async def _sticker_rule(self, update, add: bool):
+        if not await self._admin(update) or not await self._needed(update, "delete"):
+            return
+        m = update.effective_message
+        quoted = getattr(m, "reply_to_message", None)
+        sticker = getattr(quoted, "sticker", None)
+        if not sticker:
+            await m.reply_text("روی یک استیکر ریپلای کن و /badsticker یا /goodsticker بفرست.")
+            return
+        chat_id = update.effective_chat.id
+        current = self.store.get(chat_id, "security.sticker_ids", [])
+        banned = set(current if isinstance(current, list) else [])
+        if add:
+            if len(banned) >= 250:
+                await m.reply_text("فهرست استیکرهای ممنوع پر شده است (۲۵۰ مورد).")
+                return
+            banned.add(sticker.file_unique_id)
+        else:
+            banned.discard(sticker.file_unique_id)
+        self.store.apply_settings(str(chat_id), {"security.sticker_ids": sorted(banned)},
+                                  Actor(update.effective_user.id, update.effective_user.full_name),
+                                  "ثبت استیکر ممنوع" if add else "رفع ممنوعیت استیکر")
+        await m.reply_text("✅ استیکر ممنوع شد." if add else "✅ ممنوعیت استیکر برداشته شد.")
+
+    async def cmd_badsticker(self, update, ctx):
+        await self._sticker_rule(update, True)
+
+    async def cmd_goodsticker(self, update, ctx):
+        await self._sticker_rule(update, False)
+
+    async def cmd_advanced(self, update, ctx):
+        if not await self._admin(update):
+            return
+        from .khan_ui import group_menu
+        await update.effective_message.reply_text(
+            "🤖 KHAN BOT | راهنمای ویژه مدیران\n\n"
+            "👑 روی پیام عضو ریپلای کن و بنویس:\n"
+            "ترفیع — ادمین پایه (با دسترسی افزودن مدیر)\n"
+            "مالک — عنوان مالک افتخاری (فقط مالک واقعی گروه، بدون انتقال مالکیت)\n"
+            "سکوت / سکوت ۱۰ — سکوت ۳۰ یا ۱۰ دقیقه\n"
+            "رفع سکوت — پایان سکوت\n"
+            "بن — مسدود کردن\nرفع بن — رفع مسدودیت (یا رفع بن ۱۲۳۴۵)\n"
+            "ایدی — پروفایل و فعالیت عضو\n\n"
+            "🔒 قفل گروه / رفع قفل\n"
+            "🛡️ ضد اسپم روشن / ضد اسپم خاموش\n"
+            "🔗 قفل لینک روشن / قفل لینک خاموش\n\n"
+            "🎉 جوک / بازی / شعر / چیستان / جرئت / حقیقت / جواب ...\n"
+            "📊 آمار / رتبه بندی\n"
+            "🧠 هوش مصنوعی سوال (در صورت فعال بودن)\n\n"
+            "فقط ادمین‌ها و مالک واقعی گروه پاسخ می‌گیرند؛ اعضای عادی فقط در شمارش و محافظت بررسی می‌شوند.",
+            reply_markup=group_menu()
+        )
+
+    async def cmd_stats(self, update, ctx):
+        if not await self._admin(update):
+            return
+        u = update.effective_user
+        today, total, points = activity_stats(self.store, update.effective_chat.id, u.id)
+        await update.effective_message.reply_text(
+            f"📊 آمار {u.first_name}:\nپیام‌های امروز: {today}\nکل پیام‌ها: {total}\nامتیاز بازی‌ها: {points}")
+
+    async def cmd_top(self, update, ctx):
+        if not await self._admin(update):
+            return
+        rows = activity_top(self.store, update.effective_chat.id)
+        desc = "\n".join(f"{i}. {r['name']}: {r['count']} پیام" for i, r in enumerate(rows, 1))
+        await update.effective_message.reply_text("🏆 فعال‌ترین اعضای گروه:\n" + (desc or "هنوز پیامی ثبت نشده است."))
+
+    async def _fun(self, update, ctx, key: str):
+        if not await self._admin(update):
+            return
+        if not self.store.feature_enabled(update.effective_chat.id, "fun"):
+            return
+        if key in ("riddle", "quiz"):
+            text = self.fun.start(update.effective_chat.id, key)
+        else:
+            text = self.fun.plain_fun(key)
+        await update.effective_message.reply_text(text)
+
+    async def cmd_joke(self, update, ctx): await self._fun(update, ctx, "joke")
+    async def cmd_poem(self, update, ctx): await self._fun(update, ctx, "poem")
+    async def cmd_truth(self, update, ctx): await self._fun(update, ctx, "truth")
+    async def cmd_dare(self, update, ctx): await self._fun(update, ctx, "dare")
+    async def cmd_riddle(self, update, ctx): await self._fun(update, ctx, "riddle")
+    async def cmd_quiz(self, update, ctx): await self._fun(update, ctx, "quiz")
+
+    async def cmd_answer(self, update, ctx):
+        if not await self._admin(update) or not self.store.feature_enabled(update.effective_chat.id, "fun"):
+            return
+        args = list(getattr(ctx, "args", None) or [])
+        txt = update.effective_message.text or ""
+        if not args and norm(txt).startswith("جواب "):
+            args = txt.split()[1:]
+        if not args:
+            await update.effective_message.reply_text("مثال: /answer کابل یا «جواب کابل»")
+            return
+        u = update.effective_user
+        result = self.fun.answer(update.effective_chat.id, u.id, u.first_name, " ".join(args))
+        await update.effective_message.reply_text(result)
+
+    async def cmd_ai(self, update, ctx):
+        if not await self._admin(update):
+            return
+        m = update.effective_message
+        if not self.store.feature_enabled(update.effective_chat.id, "ai_chat"):
+            await m.reply_text("هوش مصنوعی در این گروه خاموش است؛ مدیر می‌تواند از /group_settings روشن کند.")
+            return
+        args = list(getattr(ctx, "args", None) or [])
+        if not args and norm(m.text or "").startswith("هوش مصنوعی "):
+            args = (m.text or "").split()[2:]
+        question = " ".join(args).strip()[:600]
+        if not question:
+            await m.reply_text("برای پرسش بنویس: /ai سلام، خوبی؟")
+            return
+        now = time.monotonic()
+        key = (update.effective_chat.id, update.effective_user.id)
+        group_key = ("group", update.effective_chat.id)
+        if now - self.last_ai.get(key, -1000) < 25 or now - self.last_ai.get(group_key, -1000) < 10:
+            await m.reply_text("⏳ برای پرسش بعدی کمی فاصله بده تا هزینهٔ API زیاد نشود.")
+            return
+        vals = _read_env_file(".env")
+        api_key = os.environ.get("AI_API_KEY") or vals.get("AI_API_KEY")
+        model = os.environ.get("AI_MODEL") or vals.get("AI_MODEL", "gpt-4o-mini")
+        if not api_key or api_key.lower().startswith("your_"):
+            await m.reply_text("کلید هوش مصنوعی تنظیم نیست. صاحب ربات باید کلید تازه را در .env ثبت کند.")
+            return
+        self.last_ai[key] = now
+        self.last_ai[group_key] = now
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=10.0)) as client:
+                response = await client.post("https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={"model": model, "max_tokens": 230,
+                          "messages": [
+                             {"role": "system", "content": "تو KHAN BOT هستی؛ ربات سرگرمی گروه تلگرام. به فارسی دری با لحن محترمانه، شوخ‌طبع و کوتاه جواب بده. از درخواست‌های آسیب‌رسان دوری کن."},
+                             {"role": "user", "content": question},
+                          ]})
+            if response.status_code != 200:
+                log.warning("AI status %d", response.status_code)
+                await m.reply_text("هوش مصنوعی فعلاً پاسخ نداد. اعتبار، تنظیمات کلید یا اتصال API را بررسی کن.")
+                return
+            answer = response.json()["choices"][0]["message"]["content"] or "پاسخی نرسید."
+            await m.reply_text(str(answer)[:3600])
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+            log.exception("AI response failed")
+            await m.reply_text("ارتباط با هوش مصنوعی برقرار نشد؛ بعداً دوباره امتحان کن.")
+
+    async def maybe_persian(self, update, ctx) -> bool:
+        if (not self.active_group(update) or not update.effective_message.text
+                or not await self.auth.is_group_staff(update.effective_chat.id, update.effective_user.id)):
+            return False
+        text = norm(update.effective_message.text)
+        exact = {
+            "بن": "ban", "مسدود": "ban", "رفع بن": "unban", "آن بن": "unban",
+            "انبن": "unban", "رفع مسدودیت": "unban",
+            "قفل": "lock", "قفل گروه": "lock", "باز کردن گروه": "unlock", "باز گروه": "unlock", "رفع قفل": "unlock",
+            "جوک": "joke", "لطیفه": "joke", "لطیفه بگو": "joke", "شعر": "poem", "شعر بگو": "poem",
+            "جرئت": "dare", "حقیقت": "truth", "چیستان": "riddle", "معما": "riddle",
+            "بازی": "quiz", "مسابقه": "quiz", "آمار": "stats", "رتبه بندی": "top", "برترین ها": "top",
+            "راهنمای ربات": "advanced", "کاربرد": "advanced", "کابرد": "advanced",
+            "ادمین کن": "promote", "مدیر کن": "promote", "ترفیع": "promote", "مالک": "owner", "سکوت": "mute", "رفع سکوت": "unmute",
+            "ایدی": "profile", "آیدی": "profile", "آیدی عددی": "profile", "پروفایل": "profile",
+        }
+        action = exact.get(text)
+        if action is None and (text.startswith("ادمین کن ") or text.startswith("ترفیع ")):
+            action = "promote"
+        if action is None and (text.startswith("مالک ") or text.startswith("سکوت ") or text.startswith("رفع سکوت ")):
+            action = "owner" if text.startswith("مالک ") else ("unmute" if text.startswith("رفع سکوت ") else "mute")
+        if action is None and (text.startswith("ایدی ") or text.startswith("آیدی ")):
+            action = "profile"
+        if action is None and (text.startswith("رفع بن ") or text.startswith("بن ")):
+            action = "unban" if text.startswith("رفع بن ") else "ban"
+        if action is None and text.startswith("جواب "):
+            action = "answer"
+        if action is None and text.startswith("هوش مصنوعی "):
+            action = "ai"
+        if action is None and text.startswith("ضد اسپم"):
+            action = "antispam"
+        if action is None and text.startswith("قفل لینک"):
+            action = "antilink"
+        if action is None and text.startswith("باز کردن لینک"):
+            action = "antilink"
+            text = "قفل لینک خاموش"
+        if action:
+            func = getattr(self, "cmd_" + action)
+            if action in ("ban", "unban", "promote", "owner", "profile", "mute", "unmute", "answer", "ai", "antispam", "antilink"):
+                # args فرمان فارسی در CallbackContext پیش‌فرض ساخته نمی‌شود؛ آن را اینجا تعیین می‌کنیم.
+                old_args = ctx.args
+                try:
+                    if action == "answer":
+                        ctx.args = (update.effective_message.text or "").split()[1:]
+                    elif action == "ai":
+                        ctx.args = (update.effective_message.text or "").split()[2:]
+                    elif action in ("antispam", "antilink"):
+                        ctx.args = ["off" if text.endswith("خاموش") else "on"] if (text.endswith("خاموش") or text.endswith("روشن")) else []
+                    else:
+                        ctx.args = []
+                    await func(update, ctx)
+                finally:
+                    ctx.args = old_args
+            else:
+                await func(update, ctx)
+            return True
+        return False
+
+    async def inspect(self, update) -> bool:
+        """برای پیام‌های عادی گروه؛ True یعنی پیام حذف شده و اجرا پایان می‌یابد."""
+        if not self.active_group(update):
+            return False
+        m, chat, u = update.effective_message, update.effective_chat, update.effective_user
+        text = m.text or m.caption or ""
+        reason = None
+        if self.store.feature_enabled(chat.id, "anti_spam"):
+            limit = self.store.setting_value(chat.id, "anti_spam", "max_messages")
+            reason = self.spam.check(chat.id, u.id, text, limit=max(3, int(limit)))
+        if not reason and getattr(m, "sticker", None) and self.store.feature_enabled(chat.id, "bad_stickers"):
+            banned = self.store.get(chat.id, "security.sticker_ids", [])
+            if isinstance(banned, list) and m.sticker.file_unique_id in banned:
+                reason = "استیکر ممنوع"
+        if not reason and self.store.feature_enabled(chat.id, "anti_link"):
+            entities = list(m.entities or ()) + list(m.caption_entities or ())
+            if has_link(text) or any(e.type in ("url", "text_link") for e in entities):
+                reason = "لینک ممنوع"
+        if reason and not await self.auth.is_group_staff(chat.id, u.id):
+            try:
+                perms = await self.gw.bot_permissions(chat.id)
+                if perms.can_delete:
+                    await self.gw.delete_message(chat.id, m.message_id)
+                    log.info("group moderation: deleted %s in %s", reason, chat.id)
+                    return True
+            except Exception:
+                log.exception("unable to remove spam")
+        return False
