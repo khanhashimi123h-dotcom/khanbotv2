@@ -10,6 +10,7 @@ from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, 
 
 from .advanced_handlers import AdvancedHandlers
 from .group_features import record_activity
+from .message_style import reply_ui, format_message
 from .buttons import handle_callback_data
 from .group_panel import GroupPanel
 from .panel import Panel
@@ -101,7 +102,7 @@ class Handlers:
 
     async def send_reply(self, chat_id: int, reply: Reply):
         if reply.text:
-            await self.gw.send_message(chat_id, reply.text[:4000], buttons=reply.kb or None)
+            await self.gw.send_message(chat_id, format_message(reply.text), buttons=reply.kb or None)
         for o in reply.outs:
             await self.gw.send_message(chat_id, o.text, photo=o.photo, buttons=o.kb)
 
@@ -136,13 +137,13 @@ class Handlers:
         if chat.type not in ("private", "group", "supergroup"):
             return
         if chat.type != "private" and not self.group_ok(chat):
-            await update.effective_message.reply_text("⚠️ این گروه در تنظیمات ربات غیرفعال شده است.")
+            await reply_ui(update.effective_message, "⚠️ این گروه در تنظیمات ربات غیرفعال شده است.")
             return
         res = await self.engine.show_message("start", self.event(update), reply=(chat.type != "private"))
         if not res.ok:
             log.warning("start failed: %s", res.text)
             # پیام سفارشی ممکن است پاک/غیرفعال شده باشد؛ یک پاسخ پیش‌فرض بده.
-            await update.effective_message.reply_text(
+            await reply_ui(update.effective_message, 
                 "🤖 سلام! من KHAN BOT هستم. در گروه برای محافظت و سرگرمی فعالیت می‌کنم.\n"
                 "برای فرمان‌های من /advanced را در گروه بفرست.\n"
                 "مدیر گروه می‌تواند /group_settings را باز کند."
@@ -150,7 +151,7 @@ class Handlers:
 
     async def cmd_panel(self, update: Update, ctx):
         if update.effective_chat.type != "private":
-            await update.effective_message.reply_text("پنل مدیریت را فقط در چت خصوصی با ربات می‌توانید باز کنید.")
+            await reply_ui(update.effective_message, "پنل مدیریت را فقط در چت خصوصی با ربات می‌توانید باز کنید.")
             return
         await self.show(update, await self.panel.open(self.actor(update.effective_user)))
 
@@ -160,7 +161,7 @@ class Handlers:
 
     async def cmd_id(self, update: Update, ctx):
         if update.effective_chat.type == "private":
-            await update.effective_message.reply_text(f"آیدی عددی شما: {update.effective_user.id}")
+            await reply_ui(update.effective_message, f"آیدی عددی شما: {update.effective_user.id}")
             return
         await self.advanced.cmd_profile(update, ctx)
 
@@ -185,17 +186,17 @@ class Handlers:
         if not self.store.feature_enabled(chat.id, "warn"):
             return
         if not await self.auth.is_group_staff(chat.id, update.effective_user.id):
-            await m.reply_text("فقط مدیران گروه می‌توانند اخطار بدهند.")
+            await reply_ui(m, "فقط مدیران گروه می‌توانند اخطار بدهند.")
             return
         if not m.reply_to_message or m.reply_to_message.from_user.is_bot:
-            await m.reply_text("برای اخطار دادن، روی پیام کاربر ریپلای کنید و /warn بفرستید.")
+            await reply_ui(m, "برای اخطار دادن، روی پیام کاربر ریپلای کنید و /warn بفرستید.")
             return
         target = m.reply_to_message.from_user
         ev = Event("message", chat.id, "group", chat.title or "", target.id, target.first_name or "", target.username,
                    text="", message_id=m.reply_to_message.message_id)
         res = await self.engine.warn(ev)
         if not res.ok:
-            await m.reply_text("❌ " + res.text)
+            await reply_ui(m, "❌ " + res.text)
 
     async def _setmsg(self, update: Update, key: str, value_override=None):
         chat, m = update.effective_chat, update.effective_message
@@ -204,7 +205,7 @@ class Handlers:
         text = (m.text or "").split(None, 1)
         value = value_override if value_override is not None else (text[1] if len(text) > 1 else "")
         out = await self.gpanel.set_message(chat.id, self.actor(update.effective_user), key, value)
-        await m.reply_text(out)
+        await reply_ui(m, out)
 
     async def cmd_setrules(self, update, ctx):
         await self._setmsg(update, "rules")
@@ -218,7 +219,7 @@ class Handlers:
             return
         r = await self.gpanel.open(chat.id, self.actor(update.effective_user))
         if r.alert:
-            await update.effective_message.reply_text(r.alert)
+            await reply_ui(update.effective_message, r.alert)
         else:
             await self.send_reply(chat.id, r)
 
@@ -332,9 +333,9 @@ class Handlers:
             elif code == "instructions":
                 await self.advanced.cmd_advanced(update, ctx)
             elif code == "lockhelp":
-                await msg.reply_text("🔒 قفل گروه: «قفل گروه»\n🔓 رفع قفل: «رفع قفل»")
+                await reply_ui(msg, "🔒 قفل گروه: «قفل گروه»\n🔓 رفع قفل: «رفع قفل»")
             elif code == "promotehelp":
-                await msg.reply_text("👑 روی پیام عضو ریپلای کن و «ترفیع» بفرست.\nبرای عزل ادمین روی پیام او ریپلای کن و «عزل» بنویس.\n«مالک» فقط عنوان افتخاری است و مالکیت واقعی را تغییر نمی‌دهد.")
+                await reply_ui(msg, "👑 روی پیام عضو ریپلای کن و «ترفیع» بفرست.\nبرای عزل ادمین روی پیام او ریپلای کن و «عزل» بنویس.\n«مالک» فقط عنوان افتخاری است و مالکیت واقعی را تغییر نمی‌دهد.")
             return
         if data.startswith("p:"):
             if not msg or msg.chat.type != "private":
@@ -358,7 +359,7 @@ class Handlers:
         await q.answer(reply.alert, show_alert=bool(reply.alert)) if reply.alert else await q.answer()
         if reply.text:
             try:
-                await q.edit_message_text(reply.text[:4000], reply_markup=to_markup(reply.kb))
+                await q.edit_message_text(format_message(reply.text), reply_markup=to_markup(reply.kb))
             except BadRequest as e:
                 if "not modified" not in str(e).lower():
                     raise
