@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 import logging
 from telegram.error import TelegramError
+from .message_style import reply_ui
 
 log = logging.getLogger("khan_bot.group_lists")
 
@@ -41,7 +42,7 @@ class GroupLists:
         try:
             admins = await ctx.bot.get_chat_administrators(chat_id)
         except TelegramError:
-            await update.effective_message.reply_text("⚠️ گرفتن لیست مدیران از تلگرام ممکن نشد.")
+            await reply_ui(update.effective_message, "⚠️ گرفتن لیست مدیران از تلگرام ممکن نشد.")
             return
         admins = sorted(admins, key=lambda a: a.status not in ("creator", "owner"))
         lines = ["👮 لیست مدیران واقعی گروه:"]
@@ -51,14 +52,14 @@ class GroupLists:
             lines.append(f"{prefix}: {' '.join(user.full_name.split())[:55]} — {user.id}")
         if len(admins) > 65:
             lines.append(f"… و {len(admins)-65} مدیر دیگر")
-        await update.effective_message.reply_text("\n".join(lines)[:4000])
+        await reply_ui(update.effective_message, "\n".join(lines)[:4000])
 
     async def owners(self, update, ctx):
         chat_id = update.effective_chat.id
         try:
             admins = await ctx.bot.get_chat_administrators(chat_id)
         except TelegramError:
-            await update.effective_message.reply_text("⚠️ دریافت مالک اصلی گروه ممکن نشد.")
+            await reply_ui(update.effective_message, "⚠️ دریافت مالک اصلی گروه ممکن نشد.")
             return
         lines = ["👑 لیست مالکین:"]
         for admin in admins:
@@ -71,7 +72,7 @@ class GroupLists:
         if len(lines) == 1:
             lines.append("هنوز مالکی شناسایی نشده است.")
         lines.append("ℹ️ عنوان افتخاری، مالکیت واقعی تلگرام نیست.")
-        await update.effective_message.reply_text("\n".join(lines)[:4000])
+        await reply_ui(update.effective_message, "\n".join(lines)[:4000])
 
     async def bans(self, update, ctx):
         cid = update.effective_chat.id
@@ -82,7 +83,7 @@ class GroupLists:
         if not rows:
             lines.append("هنوز موردی از زمان این به‌روزرسانی ثبت نشده است.")
         lines.append("ℹ️ بن‌های قبلی یا انجام‌شده توسط مدیران دیگر ممکن است اینجا نباشند.")
-        await update.effective_message.reply_text("\n".join(lines)[:4000])
+        await reply_ui(update.effective_message, "\n".join(lines)[:4000])
 
     async def mutes(self, update, ctx):
         cid, now = update.effective_chat.id, int(time.time())
@@ -97,7 +98,7 @@ class GroupLists:
         if not rows:
             lines.append("مورد فعالی از زمان این به‌روزرسانی ثبت نشده است.")
         lines.append("ℹ️ سکوت‌های قبلی یا انجام‌شده توسط مدیران دیگر ممکن است اینجا نباشند.")
-        await update.effective_message.reply_text("\n".join(lines)[:4000])
+        await reply_ui(update.effective_message, "\n".join(lines)[:4000])
 
     async def special(self, update, ctx):
         cid = update.effective_chat.id
@@ -107,21 +108,21 @@ class GroupLists:
         if not rows:
             lines.append("هنوز کسی ویژه نشده است. مالک گروه روی پیام فرد ریپلای کند و بنویسد «ویژه کن».")
         lines.append("ℹ️ ویژه بودن فقط عنوان داخل ربات است؛ مجوز مدیریتی نمی‌دهد.")
-        await update.effective_message.reply_text("\n".join(lines)[:4000])
+        await reply_ui(update.effective_message, "\n".join(lines)[:4000])
 
     async def set_special(self, update, ctx, *, enable):
         try:
             actor = await ctx.bot.get_chat_member(update.effective_chat.id, update.effective_user.id)
         except TelegramError:
-            await update.effective_message.reply_text("⚠️ نتوانستم مالک گروه را بررسی کنم.")
+            await reply_ui(update.effective_message, "⚠️ نتوانستم مالک گروه را بررسی کنم.")
             return
         if actor.status not in ("creator", "owner"):
-            await update.effective_message.reply_text("⛔ فقط مالک واقعی گروه می‌تواند فهرست ویژه را تغییر دهد.")
+            await reply_ui(update.effective_message, "⛔ فقط مالک واقعی گروه می‌تواند فهرست ویژه را تغییر دهد.")
             return
         reply = getattr(update.effective_message, "reply_to_message", None)
         target = getattr(getattr(reply, "from_user", None), "id", None)
         if not target:
-            await update.effective_message.reply_text("روی پیام شخص ریپلای کن و «ویژه کن» یا «رفع ویژه» بنویس.")
+            await reply_ui(update.effective_message, "روی پیام شخص ریپلای کن و «ویژه کن» یا «رفع ویژه» بنویس.")
             return
         cid = update.effective_chat.id
         if enable:
@@ -132,4 +133,4 @@ class GroupLists:
         else:
             self.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (cid, target))
             msg = "✅ عضو از لیست ویژه برداشته شد."
-        await update.effective_message.reply_text(msg)
+        await reply_ui(update.effective_message, msg)
