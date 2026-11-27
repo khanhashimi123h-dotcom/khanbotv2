@@ -30,7 +30,7 @@ BASIC_COMMANDS = (
     "setrules", "setwelcome", "group_settings",
 )
 ADVANCED_COMMANDS = (
-    "ban", "unban", "promote", "demote", "owner", "mute", "unmute", "lock", "unlock",
+    "ban", "unban", "promote", "demote", "owner", "unowner", "deputy", "undeputy", "list_roles", "mute", "unmute", "lock", "unlock",
     "antispam", "antilink", "joke", "poem", "truth", "dare", "riddle", "quiz",
     "answer", "stats", "top", "ai", "advanced", "badsticker", "goodsticker", "ping",
     "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",
@@ -56,7 +56,7 @@ BASIC_TEXT_ALIASES = {
     "warn": ("اخطار", "warn"),
     "setrules": ("تنظیم قوانین", "ثبت قوانین", "setrules", "set rules"),
     "setwelcome": ("تنظیم خوش آمد", "تنظیم خوش آمدگویی", "setwelcome", "set welcome"),
-    "group_settings": ("تنظیمات گروه", "group settings", "group_settings"),
+    "group_settings": ("تنظیمات گروه", "group settings", "group_settings", "پنل", "panel"),
 }
 _BASIC_MATCHERS = sorted(
     ((norm(alias), action) for action, aliases in BASIC_TEXT_ALIASES.items() for alias in aliases),
@@ -335,7 +335,10 @@ class Handlers:
             elif code == "lockhelp":
                 await reply_ui(msg, "🔒 قفل گروه: «قفل گروه»\n🔓 رفع قفل: «رفع قفل»")
             elif code == "promotehelp":
-                await reply_ui(msg, "👑 روی پیام عضو ریپلای کن و «ترفیع» بفرست.\nبرای عزل ادمین روی پیام او ریپلای کن و «عزل» بنویس.\n«مالک» فقط عنوان افتخاری است و مالکیت واقعی را تغییر نمی‌دهد.")
+                await reply_ui(msg, "👑 ترتیب: مالک اصلی ← معاون ← مالک افتخاری ← مدیر ← ویژه.\n"
+                               "🔰 فقط مالک اصلی می‌تواند یک «معاون» تعیین کند.\n"
+                               "معاون می‌تواند «مالک»، «رفع مالک»، «ترفیع»، «ویژه کن» و «رفع ویژه» را اجرا کند.\n"
+                               "«عزل» ادمین را به عضو عادی برمی‌گرداند؛ مالک واقعی تلگرام قابل عزل نیست.")
             return
         if data.startswith("p:"):
             if not msg or msg.chat.type != "private":

@@ -93,7 +93,17 @@ CREATE TABLE IF NOT EXISTS group_special_members(
 );
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5)]
+# Only one deputy may exist in each group. The Telegram owner alone appoints or revokes.
+SCHEMA_V6 = """
+CREATE TABLE IF NOT EXISTS group_deputies(
+    chat_id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    assigned_by INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6)]
 
 
 class DB:

@@ -34,6 +34,10 @@ GROUP_TEXT_ALIASES = {
     "promote": ("ادمین کن", "مدیر کن", "ترفیع", "promote"),
     "demote": ("عزل", "demote"),
     "owner": ("مالک", "owner"),
+    "unowner": ("رفع مالک", "سلب مالک", "unowner", "remove owner"),
+    "deputy": ("معاون", "معاون کن", "deputy", "set deputy"),
+    "undeputy": ("رفع معاون", "عزل معاون", "undeputy", "remove deputy"),
+    "list_roles": ("لیست مقام ها", "لیست مقام‌ها", "مقام ها", "مقام‌ها", "list roles", "list_roles", "roles"),
     "mute": ("سکوت", "mute"),
     "unmute": ("رفع سکوت", "unmute"),
     "lock": ("قفل", "قفل گروه", "lock", "lock group"),
@@ -199,11 +203,13 @@ class AdvancedHandlers:
             return
         try:
             actor = await ctx.bot.get_chat_member(chat.id, caller.id)
+            creator = actor.status in ("creator", "owner")
+            deputy = actor.status == "administrator" and self.lists.is_deputy(chat.id, caller.id)
             if actor.status not in ("administrator", "creator", "owner"):
-                await reply_ui(m, "⛔ فقط مدیران خود گروه که حق افزودن مدیر دارند می‌توانند ترفیع بدهند.")
+                await reply_ui(m, "⛔ فقط مدیران مجاز گروه می‌توانند ترفیع بدهند.")
                 return
-            if actor.status == "administrator" and not getattr(actor, "can_promote_members", False):
-                await reply_ui(m, "⛔ مدیر فعلی اجازهٔ «افزودن مدیران / Add New Admins» ندارد.")
+            if not (creator or deputy or getattr(actor, "can_promote_members", False)):
+                await reply_ui(m, "⛔ اجازه ترفیع نداری؛ باید مالک، معاون یا مدیر دارای مجوز Add New Admins باشی.")
                 return
             bot_me = await ctx.bot.get_me()
             bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
@@ -236,6 +242,7 @@ class AdvancedHandlers:
                 can_pin_messages=False, can_manage_video_chats=False,
                 can_manage_topics=False,
             )
+            self.store.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
             await reply_ui(m, f"✅ عضو {member.user.full_name} (آیدی {target}) به ادمین پایه ارتقا یافت.\nبرای دادن اختیارات بیشتر از تنظیمات مدیران گروه استفاده کن.")
         except TelegramError as exc:
             log.warning("promote failed: %s", exc)
@@ -256,10 +263,11 @@ class AdvancedHandlers:
         try:
             actor = await ctx.bot.get_chat_member(chat.id, caller.id)
             is_creator = actor.status in ("creator", "owner")
-            if not is_creator and not (
+            is_deputy = actor.status == "administrator" and self.lists.is_deputy(chat.id, caller.id)
+            if not (is_creator or is_deputy or (
                 actor.status == "administrator" and getattr(actor, "can_promote_members", False)
-            ):
-                await reply_ui(m, "⛔ فقط مالک واقعی یا ادمین دارای مجوز Add New Admins می‌تواند عزل کند.")
+            )):
+                await reply_ui(m, "⛔ فقط مالک اصلی، معاون یا مدیر دارای مجوز Add New Admins می‌تواند عزل کند.")
                 return
 
             bot_me = await ctx.bot.get_me()
@@ -270,13 +278,16 @@ class AdvancedHandlers:
             if member.status in ("creator", "owner"):
                 await reply_ui(m, "⛔ مالک واقعی تلگرام با ربات قابل عزل نیست؛ انتقال مالکیت فقط توسط خودش انجام می‌شود.")
                 return
+            if self.lists.is_deputy(chat.id, target):
+                await reply_ui(m, "⛔ برای عزل معاون، مالک اصلی باید ابتدا «رفع معاون» کند.")
+                return
 
             honorary = self.store.db.one(
                 "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
                 (chat.id, target),
             )
-            if honorary and not is_creator:
-                await reply_ui(m, "⛔ عزلِ مالک افتخاری فقط با فرمان مالک واقعی گروه ممکن است.")
+            if honorary and not (is_creator or is_deputy):
+                await reply_ui(m, "⛔ عزل مالک افتخاری فقط با فرمان مالک واقعی یا معاون انجام می‌شود.")
                 return
             if member.status != "administrator" and not honorary:
                 await reply_ui(m, "ℹ️ این شخص ادمین یا مالک افتخاری نیست.")
@@ -317,35 +328,134 @@ class AdvancedHandlers:
             log.exception("demote")
             await reply_ui(m, "❌ خطای غیرمنتظره هنگام اجرای عزل.")
 
-    async def cmd_owner(self, update, ctx):
-        """'مالک' یعنی نقش نمایشی داخل KHAN BOT، نه مالکیت واقعی گروه."""
-        if not self.active_group(update):
+    async def _role_permission(self, update, ctx):
+        """Returns (real_group_creator, valid_deputy); never trust a cached role alone."""
+        member = await ctx.bot.get_chat_member(update.effective_chat.id, update.effective_user.id)
+        creator = member.status in ("creator", "owner")
+        deputy = member.status == "administrator" and self.lists.is_deputy(
+            update.effective_chat.id, update.effective_user.id)
+        return creator, deputy
+
+    async def cmd_deputy(self, update, ctx):
+        """Only the real Telegram group creator can select exactly one deputy."""
+        if not await self._admin(update):
             return
         m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
         try:
-            actor = await ctx.bot.get_chat_member(chat.id, caller.id)
-            if actor.status not in ("creator", "owner"):
-                return  # فقط مالک واقعی تلگرام می‌تواند نقش افتخاری بدهد
+            creator, _ = await self._role_permission(update, ctx)
+            if not creator:
+                await reply_ui(m, "⛔ فقط مالک اصلی تلگرام می‌تواند معاون تعیین کند.")
+                return
             target = self._target_id(m, ctx)
             if not target:
-                await reply_ui(m, "روی پیام یک ادمین ریپلای کن و «مالک» بنویس. این فقط عنوان افتخاری داخل ربات است.")
+                await reply_ui(m, "🔰 روی پیام یکی از مدیران ریپلای کن و بنویس «معاون».")
+                return
+            if target == caller.id:
+                await reply_ui(m, "👑 خودت مالک اصلی هستی؛ نمی‌توانی معاون خودت باشی.")
+                return
+            target_member = await ctx.bot.get_chat_member(chat.id, target)
+            if target_member.status != "administrator" or getattr(target_member.user, "is_bot", False):
+                await reply_ui(m, "⚠️ شخص باید ابتدا ادمین واقعی گروه باشد و ربات نباشد.")
+                return
+            existing = self.lists.deputy_id(chat.id)
+            if existing is not None:
+                await reply_ui(m, "⛔ این گروه قبلاً معاون دارد. ابتدا «رفع معاون» را اجرا کن.")
+                return
+            with self.store.db.tx():
+                self.store.db.execute(
+                    "INSERT INTO group_deputies(chat_id,user_id,assigned_by,updated_at) VALUES(?,?,?,?)",
+                    (chat.id, target, caller.id, int(time.time())))
+                self.store.db.execute("DELETE FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
+                self.store.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
+            await reply_ui(m, f"✅ 🔰 معاون گروه تعیین شد: {target}\nفقط مالک اصلی می‌تواند این مقام را لغو کند.")
+        except TelegramError:
+            log.exception("deputy assign telegram failure")
+            await reply_ui(m, "❌ وضعیت ادمین قابل بررسی نیست؛ اتصال تلگرام را بررسی کن.")
+
+    async def cmd_undeputy(self, update, ctx):
+        if not await self._admin(update):
+            return
+        m, chat = update.effective_message, update.effective_chat
+        try:
+            creator, _ = await self._role_permission(update, ctx)
+            if not creator:
+                await reply_ui(m, "⛔ فقط مالک اصلی تلگرام می‌تواند معاون را برکنار کند.")
+                return
+            existing = self.lists.deputy_id(chat.id)
+            if existing is None:
+                await reply_ui(m, "ℹ️ معاون برای این گروه تعیین نشده است.")
+                return
+            target = self._target_id(m, ctx)
+            if target and target != existing:
+                await reply_ui(m, "⚠️ این شخص معاون فعلی نیست.")
+                return
+            self.store.db.execute("DELETE FROM group_deputies WHERE chat_id=?", (chat.id,))
+            await reply_ui(m, f"✅ مقام معاون از {existing} برداشته شد. مقام ادمین تلگرام او باقی می‌ماند.")
+        except TelegramError:
+            await reply_ui(m, "⚠️ وضعیت مالک گروه قابل بررسی نیست.")
+
+    async def cmd_unowner(self, update, ctx):
+        """Remove honorary owner role; it never removes actual Telegram ownership."""
+        if not await self._admin(update):
+            return
+        m, chat = update.effective_message, update.effective_chat
+        try:
+            creator, deputy = await self._role_permission(update, ctx)
+            if not (creator or deputy):
+                await reply_ui(m, "⛔ فقط مالک اصلی یا معاون می‌توانند عنوان مالک افتخاری را بردارند.")
+                return
+            target = self._target_id(m, ctx)
+            if not target:
+                await reply_ui(m, "روی پیام مالک افتخاری ریپلای کن و بنویس «رفع مالک».")
+                return
+            if self.lists.is_deputy(chat.id, target):
+                await reply_ui(m, "⛔ معاون را فقط مالک اصلی با «رفع معاون» برکنار می‌کند.")
+                return
+            row = self.store.db.one("SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
+                                    (chat.id, target))
+            if not row:
+                await reply_ui(m, "ℹ️ این شخص مالک افتخاری ربات نیست.")
+                return
+            self.store.db.execute("DELETE FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
+            await reply_ui(m, f"✅ مالکیت افتخاری {target} برداشته شد؛ اگر ادمین تلگرام باشد، مدیر باقی می‌ماند.")
+        except TelegramError:
+            await reply_ui(m, "⚠️ نتوانستم مجوز اجراکننده فرمان را بررسی کنم.")
+
+    async def cmd_owner(self, update, ctx):
+        """Honorary owner role, assigned by creator or a valid deputy, not Telegram ownership."""
+        if not await self._admin(update):
+            return
+        m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
+        try:
+            is_creator, is_deputy = await self._role_permission(update, ctx)
+            if not (is_creator or is_deputy):
+                return  # حفظ رفتار قبلی: ادمین عادی جواب اضافی نمی‌گیرد
+
+            target = self._target_id(m, ctx)
+            if not target:
+                await reply_ui(m, "روی پیام یکی از مدیران ریپلای کن و «مالک» بنویس. این فقط عنوان داخلی ربات است.")
+                return
+            if target == caller.id or self.lists.is_deputy(chat.id, target):
+                await reply_ui(m, "⛔ نمی‌توانی به خودت یا معاون عنوان مالک افتخاری بدهی.")
                 return
             target_member = await ctx.bot.get_chat_member(chat.id, target)
             if target_member.status != "administrator":
-                await reply_ui(m, "⚠️ اول عضو را با «ترفیع» ادمین کن؛ بعد نقش «مالک افتخاری» بده.")
+                await reply_ui(m, "⚠️ اول عضو را با «ترفیع» مدیر کن، سپس عنوان مالک افتخاری بده.")
                 return
             if getattr(target_member.user, 'is_bot', False):
-                await reply_ui(m, "نقش مالک افتخاری را به ربات نمی‌دهم.")
+                await reply_ui(m, "⛔ نمی‌توانی ربات را مالک افتخاری کنی.")
                 return
-            self.store.db.execute(
-                "INSERT INTO group_honorary_roles(chat_id,user_id,title,assigned_by,updated_at) "
-                "VALUES(?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
-                "title=excluded.title,assigned_by=excluded.assigned_by,updated_at=excluded.updated_at",
-                (chat.id, target, "مالک افتخاری", caller.id, int(time.time())))
-            await reply_ui(m, "🎖️ نقش «مالک افتخاری» در ربات ثبت شد. «مالک واقعی تلگرام» تغییر نکرد و دسترسی جدیدی هم داده نشد.")
+            with self.store.db.tx():
+                self.store.db.execute(
+                    "INSERT INTO group_honorary_roles(chat_id,user_id,title,assigned_by,updated_at) "
+                    "VALUES(?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
+                    "title=excluded.title,assigned_by=excluded.assigned_by,updated_at=excluded.updated_at",
+                    (chat.id, target, "مالک افتخاری", caller.id, int(time.time())))
+                self.store.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
+            await reply_ui(m, f"✅ 🏵️ {target} مالک افتخاری ربات شد؛ مالک اصلی تلگرام تغییر نکرد.")
         except TelegramError:
             log.exception("honorary owner")
-            await reply_ui(m, "❌ نتوانستم نقش مدیر را بررسی کنم.")
+            await reply_ui(m, "❌ نتوانستم وضعیت مدیر را از تلگرام بررسی کنم.")
 
     async def cmd_mute(self, update, ctx):
         """سکوت پیش‌فرض ۳۰ دقیقه؛ برای مدت دیگر: سکوت ۱۰ (دقیقه)."""
@@ -579,7 +689,11 @@ class AdvancedHandlers:
             "👑 مقام‌ها و دسترسی‌ها\n"
             "• ترفیع / promote — ادمین‌کردن با ریپلای\n"
             "• عزل / demote — عزل ادمین با ریپلای\n"
-            "• مالک / owner — عنوان افتخاری (نه انتقال مالکیت)\n\n"
+            "• معاون / deputy — فقط مالک اصلی؛ فقط یک نفر\n"
+            "• رفع معاون / undeputy — فقط مالک اصلی\n"
+            "• مالک / owner — عنوان افتخاری؛ مالک یا معاون\n"
+            "• رفع مالک / unowner — حذف مالک افتخاری\n"
+            "• لیست مقام‌ها / list_roles — ترتیب مقام‌ها\n\n"
             "🛡️ مدیریت اعضا\n"
             "• بن / ban — مسدودکردن عضو\n"
             "• رفع بن / unban — برداشتن بن\n"
@@ -726,6 +840,10 @@ class AdvancedHandlers:
             await reply_ui(m, "ارتباط با هوش مصنوعی برقرار نشد؛ بعداً دوباره امتحان کن.")
 
     # فهرست‌ها؛ فقط ادمین/مالک واقعی گروه اجازه دیدن دارند.
+    async def cmd_list_roles(self, update, ctx):
+        if await self._admin(update):
+            await self.lists.roles(update, ctx)
+
     async def cmd_list_admins(self, update, ctx):
         if await self._admin(update):
             await self.lists.admins(update, ctx)

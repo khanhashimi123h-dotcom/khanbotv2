@@ -17,6 +17,14 @@ class GroupLists:
     def __init__(self, store):
         self.db = store.db
 
+    def deputy_id(self, chat_id):
+        """Deputy appointed by the Telegram creator, or None."""
+        row = self.db.one("SELECT user_id FROM group_deputies WHERE chat_id=?", (chat_id,))
+        return row["user_id"] if row else None
+
+    def is_deputy(self, chat_id, user_id):
+        return self.deputy_id(chat_id) == user_id
+
     def save_action(self, chat_id, user_id, action, by_user, *, expires_at=0):
         now = int(time.time())
         self.db.execute(
@@ -61,10 +69,13 @@ class GroupLists:
         except TelegramError:
             await reply_ui(update.effective_message, "⚠️ دریافت مالک اصلی گروه ممکن نشد.")
             return
-        lines = ["👑 لیست مالکین:"]
+        lines = ["👑 لیست مقام‌های بالای گروه:"]
         for admin in admins:
             if admin.status in ("creator", "owner"):
-                lines.append(f"مالک واقعی تلگرام: {' '.join(admin.user.full_name.split())[:55]} — {admin.user.id}")
+                lines.append(f"👑 مالک اصلی (مالک واقعی تلگرام): {' '.join(admin.user.full_name.split())[:55]} — {admin.user.id}")
+        deputy = self.deputy_id(chat_id)
+        if deputy:
+            lines.append(f"🔰 معاون: {self._display(chat_id, deputy)}")
         rows = self.db.all("SELECT user_id,title FROM group_honorary_roles WHERE chat_id=? ORDER BY updated_at DESC",
                            (chat_id,))
         for row in rows[:50]:
@@ -72,6 +83,45 @@ class GroupLists:
         if len(lines) == 1:
             lines.append("هنوز مالکی شناسایی نشده است.")
         lines.append("ℹ️ عنوان افتخاری، مالکیت واقعی تلگرام نیست.")
+        await reply_ui(update.effective_message, "\n".join(lines)[:4000])
+
+    async def roles(self, update, ctx):
+        """Show actual Telegram creator/admins plus bot-managed honorary ranks."""
+        chat_id = update.effective_chat.id
+        try:
+            admins = await ctx.bot.get_chat_administrators(chat_id)
+        except TelegramError:
+            await reply_ui(update.effective_message, "⚠️ دریافت مدیران گروه از تلگرام ممکن نشد.")
+            return
+        creator = [a for a in admins if a.status in ("creator", "owner")]
+        deputy = self.deputy_id(chat_id)
+        honorary = self.db.all(
+            "SELECT user_id FROM group_honorary_roles WHERE chat_id=? ORDER BY updated_at DESC", (chat_id,))
+        special = self.db.all(
+            "SELECT user_id FROM group_special_members WHERE chat_id=? ORDER BY updated_at DESC LIMIT 60", (chat_id,))
+        lines = ["🏅 ترتیب مقام‌های گروه"]
+        lines.append("۱. 👑 مالک اصلی")
+        for x in creator:
+            lines.append(f"   • {' '.join(x.user.full_name.split())[:55]} — {x.user.id}")
+        lines.append("۲. 🔰 معاون")
+        lines.append(f"   • {self._display(chat_id, deputy)}" if deputy else "   • تعیین نشده")
+        lines.append("۳. 🏵️ مالک افتخاری")
+        honorary_ids = {r["user_id"] for r in honorary}
+        lines.extend(f"   • {self._display(chat_id, r['user_id'])}" for r in honorary[:40])
+        if not honorary:
+            lines.append("   • تعیین نشده")
+        lines.append("۴. 🛡️ مدیر")
+        managers = [a for a in admins if a.status == "administrator"
+                    and a.user.id != deputy and a.user.id not in honorary_ids]
+        lines.extend(f"   • {' '.join(a.user.full_name.split())[:55]} — {a.user.id}" for a in managers[:40])
+        if not managers:
+            lines.append("   • تعیین نشده")
+        lines.append("۵. ⭐ ویژه")
+        lines.extend(f"   • {self._display(chat_id, r['user_id'])}" for r in special[:40])
+        if not special:
+            lines.append("   • تعیین نشده")
+        lines.append("۶. 👤 عضو عادی")
+        lines.append("ℹ️ معاون/مالک افتخاری/ویژه مقام داخلی ربات‌اند؛ فقط مدیر و مالک اصلی مجوز واقعی تلگرام دارند.")
         await reply_ui(update.effective_message, "\n".join(lines)[:4000])
 
     async def bans(self, update, ctx):
@@ -116,8 +166,11 @@ class GroupLists:
         except TelegramError:
             await reply_ui(update.effective_message, "⚠️ نتوانستم مالک گروه را بررسی کنم.")
             return
-        if actor.status not in ("creator", "owner"):
-            await reply_ui(update.effective_message, "⛔ فقط مالک واقعی گروه می‌تواند فهرست ویژه را تغییر دهد.")
+        is_creator = actor.status in ("creator", "owner")
+        is_deputy = actor.status == "administrator" and self.is_deputy(
+            update.effective_chat.id, update.effective_user.id)
+        if not (is_creator or is_deputy):
+            await reply_ui(update.effective_message, "⛔ فقط مالک اصلی و معاون می‌توانند فهرست ویژه را تغییر دهند.")
             return
         reply = getattr(update.effective_message, "reply_to_message", None)
         target = getattr(getattr(reply, "from_user", None), "id", None)
@@ -126,6 +179,18 @@ class GroupLists:
             return
         cid = update.effective_chat.id
         if enable:
+            if self.is_deputy(cid, target) or self.db.one(
+                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (cid, target)):
+                await reply_ui(update.effective_message, "⚠️ فرد مقام بالاتر دارد؛ نمی‌تواند هم‌زمان ویژه باشد.")
+                return
+            try:
+                target_member = await ctx.bot.get_chat_member(cid, target)
+            except TelegramError:
+                await reply_ui(update.effective_message, "⚠️ وضعیت عضویت فرد قابل بررسی نیست.")
+                return
+            if target_member.status != "member" or getattr(target_member.user, "is_bot", False):
+                await reply_ui(update.effective_message, "⚠️ مقام ویژه فقط برای عضو عادی غیرربات است.")
+                return
             self.db.execute("INSERT INTO group_special_members(chat_id,user_id,by_user,updated_at) VALUES(?,?,?,?) "
                             "ON CONFLICT(chat_id,user_id) DO UPDATE SET by_user=excluded.by_user,updated_at=excluded.updated_at",
                             (cid, target, update.effective_user.id, int(time.time())))

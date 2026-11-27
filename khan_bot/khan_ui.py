@@ -16,7 +16,7 @@ BUTTONS = {
     'kh:top': ('🏆 برترین‌ها', 'STATS'),
     'kh:instructions': ('📖 کاربرد فرمان‌ها', 'HELP'),
     'kh:lockhelp': ('🔒 قفل گروه', 'SECURITY'),
-    'kh:promotehelp': ('👑 ترفیع و مالک', 'SECURITY'),
+    'kh:promotehelp': ('👑 مقام‌ها', 'SECURITY'),
 }
 
 
