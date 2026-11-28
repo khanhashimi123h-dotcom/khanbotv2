@@ -42,7 +42,7 @@ class GroupExtras:
     def __init__(self, store, auth):
         self.store = store
         self.auth = auth
-        self.congrats_last = {}
+        self.repeat_last = {}
         self.whisper_help_last = {}
 
     def record(self, chat_id: int, message_id: int, timestamp: int | None = None):
@@ -125,30 +125,55 @@ class GroupExtras:
         else:
             await reply_ui(m, "❌ حذف انجام نشد؛ شاید پیام قدیمی باشد یا ربات مجوز لازم را نداشته باشد.")
 
-    async def congrats(self, update, ctx):
+    async def repeated_text(self, update, ctx):
+        """Repeat replied text inside ONE compact group message, not a flood.
+
+        The count can be up to 188. Telegram text size limits mean that long
+        source messages may be repeated fewer times; we state the actual count.
+        Admins only, with a 2-minute per-chat cooldown.
+        """
         chat, m, actor = update.effective_chat, update.effective_message, update.effective_user
-        if chat.type not in ("group", "supergroup") or not actor:
+        if not chat or chat.type not in ("group", "supergroup") or not actor:
             return
         if not await self.auth.is_group_staff(chat.id, actor.id):
             return
-        replied = getattr(m, "reply_to_message", None)
-        target = getattr(replied, "from_user", None)
-        if not target or target.is_bot:
-            await reply_ui(m, "برای چهار تبریکی سرگرمی، روی پیام دوستت ریپلای کن و «اسپم» بنویس.")
+        raw = norm(m.text or "")
+        match = re.fullmatch(r"(?:اسپم|spam|/spam(?:@\w+)?)\s+(\d{1,4})", raw)
+        if not match:
+            await reply_ui(m, "روی یک پیام متنی ریپلای کن و بنویس: اسپم ۱۸۸\nمتن در یک پیام تکرار می‌شود؛ پیام‌های انبوه جداگانه ارسال نمی‌شوند.")
             return
-        key = (chat.id, actor.id, target.id)
+        count = int(match.group(1))
+        if not 1 <= count <= 188:
+            await reply_ui(m, "تعداد تکرار باید بین ۱ تا ۱۸۸ باشد.")
+            return
+        original = getattr(m, "reply_to_message", None)
+        body = (getattr(original, "text", None) or "").strip()
+        if not body:
+            await reply_ui(m, "روی یک پیام متنی ریپلای کن؛ متن عکس یا فایل قابل تکرار نیست.")
+            return
+        key = chat.id
         now = time.monotonic()
-        if now-self.congrats_last.get(key, -1e9) < 120:
-            await reply_ui(m, "⏳ برای جلوگیری از مزاحمت، دو دقیقه بعد دوباره امتحان کن.")
+        if now - self.repeat_last.get(key, -1e9) < 120:
+            await reply_ui(m, "⏳ برای تکرار بعدی، دو دقیقه صبر کن.")
             return
-        self.congrats_last[key] = now
-        name = (target.full_name or "دوست عزیز").replace("\n", " ")[:55]
-        # One attractive message with four greetings, NOT four unwanted pings.
-        await reply_ui(m, f"🎊 چهار تبریک برای {name}!\n\n"
-                          "🎉 ۱. تبریک، روزت پُر از خوشی!\n"
-                          "🌟 ۲. مبارک باشد، همیشه موفق باشی!\n"
-                          "🥳 ۳. هزار آفرین، لحظه‌های قشنگ داشته باشی!\n"
-                          "🎈 ۴. باز هم تبریک، همیشه خندان باشی!")
+        # Protect users from repeated mentions and restrict Telegram message size.
+        safe = body.replace("@", "@\u200b").replace("\x00", "").strip()
+        if not safe:
+            return
+        max_chars = 3500
+        separator = "\n"
+        each = len(safe) + len(separator)
+        actual = min(count, max(1, max_chars // max(1, each)))
+        # If the original is huge, quote only a compact excerpt.
+        if len(safe) > 1000:
+            safe = safe[:1000] + "…"
+            each = len(safe) + 1
+            actual = min(count, max(1, max_chars // each))
+        result = separator.join([safe] * actual)
+        self.repeat_last[key] = now
+        suffix = (f"\n\nℹ️ {count} بار درخواست شد؛ به‌دلیل محدودیت طول پیام، {actual} بار درج شد."
+                  if actual < count else "")
+        await reply_ui(m, f"♻️ تکرار متن — {actual} بار\n\n{result}{suffix}")
 
     async def whisper_help(self, update, ctx):
         chat, m, actor = update.effective_chat, update.effective_message, update.effective_user
@@ -167,7 +192,15 @@ class GroupExtras:
         button = InlineKeyboardMarkup([[
             InlineKeyboardButton("✍️ نوشتن نجوا", switch_inline_query_current_chat=f"{target.id} ")
         ]])
-        await reply_ui(m, "🤫 نجوا را با دکمه زیر بنویس؛ متن آن در گروه نمایش داده نمی‌شود.", reply_markup=button)
+        await reply_ui(m,
+            "🤫 راهنمای نجوا\n"
+            "۱) دکمه «نوشتن نجوا» را بزن.\n"
+            "۲) پس از آیدی درج‌شده، متن نجوا را بنویس.\n"
+            "۳) نتیجه «فرستادن نجوا» را انتخاب کن.\n"
+            "۴) فقط تو و گیرنده با دکمه «خواندن نجوا» می‌توانید متن را ببینید.\n\n"
+            "اگر هیچ نتیجه‌ای ظاهر نشد، Inline Mode را در BotFather با /setinline روشن کن.",
+            reply_markup=button)
+
 
     def save_whisper(self, sender_id: int, recipient_id: int, body: str) -> str:
         token = secrets.token_urlsafe(12)
@@ -184,7 +217,9 @@ class GroupExtras:
         if not q or q.from_user.is_bot:
             return
         # Incoming inline queries must originate from a group composer.
-        if getattr(q, "chat_type", None) not in ("group", "supergroup"):
+        # Some Telegram clients omit InlineQuery.chat_type. A missing value
+        # is not evidence that the user is composing outside a group.
+        if getattr(q, "chat_type", None) in ("private", "channel", "sender"):
             await q.answer([], cache_time=0, is_personal=True)
             return
         match = re.fullmatch(r"\s*(\d{1,20})\s+(.+?)\s*", q.query or "", flags=re.S)
@@ -199,7 +234,7 @@ class GroupExtras:
         token = self.save_whisper(q.from_user.id, recipient, body)
         article = InlineQueryResultArticle(
             id=token,
-            title="🤫 فرستادن نجوا (متن مخفی)",
+            title="🤫 ارسال نجوا — متن مخفی",
             description="فقط فرستنده و گیرنده می‌توانند با دکمه متن را ببینند.",
             input_message_content=InputTextMessageContent(
                 "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود."
