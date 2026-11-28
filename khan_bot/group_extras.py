@@ -6,6 +6,7 @@ This is not Telegram end-to-end encryption; the bot processes the contents.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import secrets
@@ -126,55 +127,67 @@ class GroupExtras:
             await reply_ui(m, "❌ حذف انجام نشد؛ شاید پیام قدیمی باشد یا ربات مجوز لازم را نداشته باشد.")
 
     async def repeated_text(self, update, ctx):
-        """Repeat replied text inside ONE compact group message, not a flood.
+        """Send a small, bounded number of separate copies in an admin-only group.
 
-        Accept any positive count with up to 9 digits (e.g. 5, 30, 188, 500).
-        Telegram's message length limit means the actual number can be lower;
-        the reply states how many repetitions were included.
-        Admins only, with a 2-minute per-chat cooldown.
+        The command «اسپم ۵» sends five independent Telegram messages.
+        Capped at five to avoid group flooding and Telegram anti-spam penalties.
+        Each group has a two-minute cooldown; member mentions are neutralized.
         """
-        chat, m, actor = update.effective_chat, update.effective_message, update.effective_user
+        chat = update.effective_chat
+        m = update.effective_message
+        actor = update.effective_user
         if not chat or chat.type not in ("group", "supergroup") or not actor:
             return
         if not await self.auth.is_group_staff(chat.id, actor.id):
             return
+
         raw = norm(m.text or "")
-        match = re.fullmatch(r"(?:اسپم|spam|/spam(?:@\w+)?)\s+(\d{1,9})", raw)
+        match = re.fullmatch(r"(?:اسپم|spam|/spam(?:@\w+)?)\s+([0-9۰-۹٠-٩]{1,9})", raw)
         if not match:
-            await reply_ui(m, "روی یک پیام متنی ریپلای کن و عدد دلخواه بنویس؛ مثل: اسپم ۵ یا اسپم ۱۸۸\nتکرارها در یک پیام نمایش داده می‌شوند.")
+            await reply_ui(m, "روی پیام متنی ریپلای کن و بنویس: اسپم ۵\nتعداد پیام‌های جداگانه: ۱ تا ۵")
             return
-        count = int(match.group(1))
-        if count < 1:
-            await reply_ui(m, "تعداد تکرار باید یک عدد مثبت باشد.")
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        count = int(match.group(1).translate(digits))
+        if not 1 <= count <= 5:
+            await reply_ui(m, "⚠️ برای جلوگیری از شلوغی گروه، حداکثر ۵ پیام جداگانه مجاز است.")
             return
+
         original = getattr(m, "reply_to_message", None)
         body = (getattr(original, "text", None) or "").strip()
         if not body:
-            await reply_ui(m, "روی یک پیام متنی ریپلای کن؛ متن عکس یا فایل قابل تکرار نیست.")
+            await reply_ui(m, "روی یک پیام متنی ریپلای کن؛ عکس و فایل پشتیبانی نمی‌شوند.")
             return
-        key = chat.id
+        if len(body) > 500:
+            await reply_ui(m, "⚠️ متن اصلی باید حداکثر ۵۰۰ حرف باشد.")
+            return
+
         now = time.monotonic()
-        if now - self.repeat_last.get(key, -1e9) < 120:
-            await reply_ui(m, "⏳ برای تکرار بعدی، دو دقیقه صبر کن.")
+        if now - self.repeat_last.get(chat.id, -1e9) < 120:
+            await reply_ui(m, "⏳ برای استفاده دوباره، دو دقیقه صبر کن.")
             return
-        # Protect users from repeated mentions and restrict Telegram message size.
+
+        # Prevent repeated notification storms from user mentions.
         safe = body.replace("@", "@\u200b").replace("\x00", "").strip()
         if not safe:
             return
-        max_chars = 3500
-        separator = "\n"
-        each = len(safe) + len(separator)
-        actual = min(count, max(1, max_chars // max(1, each)))
-        # If the original is huge, quote only a compact excerpt.
-        if len(safe) > 1000:
-            safe = safe[:1000] + "…"
-            each = len(safe) + 1
-            actual = min(count, max(1, max_chars // each))
-        result = separator.join([safe] * actual)
-        self.repeat_last[key] = now
-        suffix = (f"\n\nℹ️ {count} بار درخواست شد؛ به‌دلیل محدودیت طول پیام، {actual} بار درج شد."
-                  if actual < count else "")
-        await reply_ui(m, f"♻️ تکرار متن — {actual} بار\n\n{result}{suffix}")
+        self.repeat_last[chat.id] = now  # reserve cooldown before sending
+        sent = 0
+        for i in range(count):
+            try:
+                await ctx.bot.send_message(
+                    chat_id=chat.id,
+                    text=safe,
+                    disable_notification=True,
+                    disable_web_page_preview=True,
+                )
+                sent += 1
+            except TelegramError as exc:
+                log.warning("separate repeat stopped after %s/%s in group %s: %s",
+                            sent, count, chat.id, type(exc).__name__)
+                await reply_ui(m, f"⚠️ ارسال بعد از {sent} پیام متوقف شد. اتصال و محدودیت‌های تلگرام را بررسی کن.")
+                break
+            if i < count - 1:
+                await asyncio.sleep(1.5)
 
     async def whisper_help(self, update, ctx):
         chat, m, actor = update.effective_chat, update.effective_message, update.effective_user
@@ -198,8 +211,7 @@ class GroupExtras:
             "۱) دکمه «نوشتن نجوا» را بزن.\n"
             "۲) پس از آیدی درج‌شده، متن نجوا را بنویس.\n"
             "۳) نتیجه «فرستادن نجوا» را انتخاب کن.\n"
-            "۴) فقط تو و گیرنده با دکمه «خواندن نجوا» می‌توانید متن را ببینید.\n\n"
-            "اگر هیچ نتیجه‌ای ظاهر نشد، Inline Mode را در BotFather با /setinline روشن کن.",
+            "۴) فقط تو و گیرنده با دکمه «خواندن نجوا» می‌توانید متن را ببینید.",
             reply_markup=button)
 
 
