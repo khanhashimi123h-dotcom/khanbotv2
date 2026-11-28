@@ -11,6 +11,7 @@ from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, 
 from .advanced_handlers import AdvancedHandlers
 from .group_features import record_activity
 from .message_style import reply_ui, format_message
+from .premium_emoji import decorated_message
 from .buttons import handle_callback_data
 from .group_panel import GroupPanel
 from .panel import Panel
@@ -26,7 +27,7 @@ log = logging.getLogger("khan_bot.handlers")
 # گروه: تمام فرمان‌های ثابت انگلیسی با / ثبت می‌شوند. نام‌های متنی در
 # AdvancedHandlers و BASIC_TEXT_ALIASES پشتیبانی می‌شوند.
 BASIC_COMMANDS = (
-    "start", "panel", "cancel", "id", "help", "rules", "warn",
+    "start", "panel", "cancel", "id", "help", "rules", "warn", "emojiid",
     "setrules", "setwelcome", "group_settings",
 )
 ADVANCED_COMMANDS = (
@@ -45,13 +46,14 @@ EXTRA_SLASH_ALIASES = {
     "purge": "delete", "del": "delete",
 }
 PRIVATE_TEXT_ALIASES = {
-    "پنل": "panel", "panel": "panel",
+    "پنل": "panel", "panel": "panel", "شناسه ایموجی": "emojiid", "emojiid": "emojiid",
     "لغو": "cancel", "cancel": "cancel",
     "ایدی": "id", "آیدی": "id", "id": "id",
     "شروع": "start", "شروع ربات": "start", "start": "start",
 }
 BASIC_TEXT_ALIASES = {
     "start": ("شروع", "شروع ربات", "start"),
+    "emojiid": ("شناسه ایموجی", "آیدی ایموجی", "emojiid"),
     "help": ("کمک", "راهنما", "help"),
     "rules": ("قوانین", "rules"),
     "warn": ("اخطار", "warn"),
@@ -159,6 +161,25 @@ class Handlers:
     async def cmd_cancel(self, update: Update, ctx):
         if update.effective_chat.type == "private":
             await self.show(update, await self.panel.cancel(self.actor(update.effective_user)))
+
+    async def cmd_emojiid(self, update: Update, ctx):
+        """Get actual Custom Emoji IDs by replying to a Premium emoji message."""
+        m = update.effective_message
+        ref = getattr(m, "reply_to_message", None)
+        if not ref:
+            await reply_ui(m, "روی پیام حاوی ایموجی Premium ریپلای کن و «شناسه ایموجی» بنویس.")
+            return
+        found = []
+        for ent in list(getattr(ref, "entities", None) or []) + list(getattr(ref, "caption_entities", None) or []):
+            if str(getattr(ent, "type", "")).lower() == "custom_emoji":
+                eid = str(getattr(ent, "custom_emoji_id", "") or "")
+                if eid.isdecimal() and eid not in found:
+                    found.append(eid)
+        if not found:
+            await reply_ui(m, "در پیام ریپلای‌شده ایموجی Premium پیدا نشد. یک ایموجی سفارشی واقعی بفرست.")
+            return
+        await reply_ui(m, "شناسه‌های ایموجی Premium:\n" + "\n".join(found[:20]) +
+                       "\nآنها را در Variables سرور قرار بده؛ این شناسه‌ها محرمانه نیستند.")
 
     async def cmd_id(self, update: Update, ctx):
         if update.effective_chat.type == "private":
@@ -371,7 +392,8 @@ class Handlers:
         await q.answer(reply.alert, show_alert=bool(reply.alert)) if reply.alert else await q.answer()
         if reply.text:
             try:
-                await q.edit_message_text(format_message(reply.text), reply_markup=to_markup(reply.kb))
+                out, premium_kwargs = decorated_message(format_message(reply.text))
+                await q.edit_message_text(out, reply_markup=to_markup(reply.kb), **premium_kwargs)
             except BadRequest as e:
                 if "not modified" not in str(e).lower():
                     raise
