@@ -31,7 +31,7 @@ def set_runtime_pack(ids: dict[str, str]) -> None:
 
 
 def enabled() -> bool:
-    return os.getenv("KHAN_PREMIUM_ENABLED", "1").strip().lower() not in {"0", "no", "false", "off"}
+    return os.getenv("KHAN_PREMIUM_ENABLED", "0").strip().lower() not in {"0", "no", "false", "off"}
 
 
 def category_for_text(text: str) -> str:
