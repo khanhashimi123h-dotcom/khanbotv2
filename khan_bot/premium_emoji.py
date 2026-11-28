@@ -30,6 +30,32 @@ def set_runtime_pack(ids: dict[str, str]) -> None:
 
 
 
+_MATCH_IDS: dict[str, tuple[str, str]] = {}
+
+def register_emoji_pack(pack):
+    for sticker in pack.stickers:
+        alt = getattr(sticker, "emoji", None)
+        eid = getattr(sticker, "custom_emoji_id", None)
+        if alt and eid and str(eid).isdecimal():
+            _MATCH_IDS.setdefault(alt.replace("\ufe0f", ""), (str(eid), alt))
+
+def replace_emoji_html(raw):
+    if not enabled() or not _MATCH_IDS:
+        return escape(raw), False
+    keys = sorted(_MATCH_IDS, key=len, reverse=True)
+    pattern = re.compile("|".join(re.escape(k).replace("\\ufe0f", "") + "\ufe0f?" for k in keys))
+    out = []
+    pos = 0
+    changed = False
+    for match in pattern.finditer(raw):
+        eid, alt = _MATCH_IDS[match.group().replace("\ufe0f", "")]
+        out.append(escape(raw[pos:match.start()]))
+        out.append(f'<tg-emoji emoji-id="{eid}">{escape(alt)}</tg-emoji>')
+        pos = match.end()
+        changed = True
+    out.append(escape(raw[pos:]))
+    return "".join(out), changed
+
 def enabled() -> bool:
     return os.getenv("KHAN_PREMIUM_ENABLED", "1").strip().lower() not in {"0", "no", "false", "off"}
 
@@ -72,11 +98,8 @@ def decorated_message(text: str, *, category: str | None = None, parse_mode=None
     raw = str(text or "")
     if not raw or parse_mode is not None or entities is not None:
         return raw, {}
-    eid = custom_id(category or category_for_text(raw))
-    if not eid:
-        return raw, {}
-    prefix = f'<tg-emoji emoji-id="{eid}">{FALLBACK}</tg-emoji> '
-    return prefix + escape(raw), {"parse_mode": "HTML"}
+    converted, changed = replace_emoji_html(raw)
+    return (converted, {"parse_mode": "HTML"}) if changed else (raw, {})
 
 
 def icon_for_button(label: str, category: str | None = None):
