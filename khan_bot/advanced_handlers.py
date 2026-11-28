@@ -196,6 +196,11 @@ class AdvancedHandlers:
         import re
         args = getattr(ctx, "args", None) or []
         mentions = [x for x in args if re.fullmatch(r"@[A-Za-z0-9_]{1,32}", x)]
+        replied = getattr(message, "reply_to_message", None)
+        if not mentions and replied:
+            reference = (replied.text or replied.caption or "").strip()
+            if re.fullmatch(r"@[A-Za-z0-9_]{1,32}", reference):
+                mentions = [reference]
         if mentions:
             username = mentions[0][1:].lower()
             chat_id = message.chat_id
