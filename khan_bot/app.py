@@ -26,6 +26,9 @@ def main():
     cfg = load_config()
     logging.basicConfig(level=getattr(logging, cfg.log_level, logging.INFO),
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # Avoid exposing bot tokens in HTTP request logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     load_plugins(cfg.plugins_dir)
     store = Store(DB(cfg.db_path), cfg.tz_offset_minutes)
     store.seed_defaults()
