@@ -49,6 +49,9 @@ GROUP_TEXT_ALIASES = {
     "antilink": ("قفل لینک", "باز کردن لینک", "antilink", "anti link"),
     "badsticker": ("استیکر ممنوع", "استیکر بد", "badsticker", "bad sticker"),
     "goodsticker": ("رفع ممنوعیت استیکر", "استیکر مجاز", "goodsticker", "good sticker"),
+    "level": ("لول", "سطح", "level"),
+    "medals": ("مدال", "افتخارات", "medals"),
+    "game_rank": ("رتبه بازی", "جدول بازی", "game_rank"),
     "bio": ("بیو", "بیوگرافی", "bio"),
     "poem": ("شعر", "شعر بگو", "poem"),
     "truth": ("حقیقت", "truth"),
@@ -587,7 +590,7 @@ class AdvancedHandlers:
             f"امروز: {d['today']} پیام\nدیروز: {d['yesterday']} پیام\n"
             f"۷ روز اخیر: {d['week']} پیام\n۳۰ روز اخیر: {d['month']} پیام\n"
             f"مجموع پیام‌ها: {d['total']}\nروزهای فعال: {d['active_days']}\n"
-            f"امتیاز سرگرمی: {d['points']}\n"
+            f"امتیاز سرگرمی: {d['points']}\nسطح بازی: {1 + max(0, d['points']) // 5}\n"
             "ℹ️ آمار فقط از زمان فعال بودن ثبت فعالیت ربات است؛ پیام‌های قدیمی یا خصوصی قابل بازیابی نیستند."
         )
         try:
@@ -749,6 +752,9 @@ class AdvancedHandlers:
             "• لیست بن / list_bans\n"
             "• لیست سکوت / list_mutes\n"
             "• لیست ویژه / list_special\n"
+            "• سطح / level — پیشرفت بازی\n"
+            "• مدال / medals — افتخارات\n"
+            "• رتبه بازی / game_rank — برترین بازیکنان\n"
             "• ویژه کن / special_add (فقط مالک)\n\n"
             "⚙️ ابزارها و راهنما\n"
             "• پینگ / ping — سرعت پاسخ تلگرام\n"
@@ -777,6 +783,33 @@ class AdvancedHandlers:
             await reply_ui(update.effective_message, 
                 "⚠️ نتوانستم سرعت ارتباط با تلگرام را اندازه بگیرم. کمی بعد دوباره امتحان کن."
             )
+
+    async def cmd_level(self, update, ctx):
+        if not await self._admin(update):
+            return
+        u = update.effective_user
+        _, _, points = activity_stats(self.store, update.effective_chat.id, u.id)
+        level = 1 + max(0, points) // 5
+        progress = max(0, points) % 5
+        bar = "■" * progress + "□" * (5 - progress)
+        await reply_ui(update.effective_message,
+            f"🏆 سطح بازیکن\nنام: {u.first_name}\nسطح: {level}\nامتیاز بازی: {points}\nپیشرفت: {bar} {progress}/5")
+
+    async def cmd_medals(self, update, ctx):
+        if not await self._admin(update):
+            return
+        _, _, points = activity_stats(self.store, update.effective_chat.id, update.effective_user.id)
+        medals = [name for threshold, name in ((1, "🌱 شروع"), (5, "🥉 برنز"), (20, "🥈 نقره"), (50, "🥇 طلا"), (100, "💎 الماس")) if points >= threshold]
+        await reply_ui(update.effective_message, "🏅 افتخارات\n" + ("\n".join(medals) or "هنوز مدالی کسب نشده است."))
+
+    async def cmd_game_rank(self, update, ctx):
+        if not await self._admin(update):
+            return
+        rows = self.store.db.all(
+            "SELECT name,points FROM fun_points WHERE chat_id=? ORDER BY points DESC,user_id LIMIT 10",
+            (update.effective_chat.id,))
+        lines = [f"{i}. {' '.join(row['name'].split())[:50]}: {row['points']} امتیاز" for i, row in enumerate(rows, 1)]
+        await reply_ui(update.effective_message, "🏆 رتبه‌بندی بازی‌ها\n" + ("\n".join(lines) or "هنوز امتیازی ثبت نشده است."))
 
     async def cmd_stats(self, update, ctx):
         if not await self._admin(update):
