@@ -35,7 +35,7 @@ def main():
     async def load_default_emoji_pack(application):
         from .premium_pack import build_ids, save_pack
         import os
-        name = os.getenv("KHAN_PREMIUM_PACK", "Easy_Theme").strip()
+        name = os.getenv("KHAN_PREMIUM_PACK", "PowerCodeTmPlayer").strip()
         from .premium_emoji import register_emoji_pack
         if not name:
             return
