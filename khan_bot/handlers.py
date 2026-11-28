@@ -38,7 +38,7 @@ ADVANCED_COMMANDS = (
     "antispam", "antilink", "bio", "poem", "truth", "dare", "riddle", "quiz",
     "answer", "stats", "top", "ai", "advanced", "badsticker", "goodsticker", "ping",
     "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",
-    "special_add", "special_remove", "delete", "spam",
+    "special_add", "special_remove", "delete", "spam", "level", "medals", "game_rank",
 )
 # alias اسلش انگلیسی: /game مانند /quiz و /profile مانند /id عمل می‌کند.
 EXTRA_SLASH_ALIASES = {
