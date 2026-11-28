@@ -255,7 +255,7 @@ class GroupExtras:
             title="🤫 ارسال نجوا — متن مخفی",
             description="فقط فرستنده و گیرنده می‌توانند با دکمه متن را ببینند.",
             input_message_content=InputTextMessageContent(
-                "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود."
+                "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود.\n\n○ هنوز باز نشده"
             ),
             reply_markup=InlineKeyboardMarkup([[
                 InlineKeyboardButton(
@@ -290,3 +290,15 @@ class GroupExtras:
         # checking group membership here is impossible. Sender/recipient IDs
         # are enforced instead; text is never in the public message.
         await q.answer(row["body"], show_alert=True)
+        if q.from_user.id == row["recipient_id"]:
+            try:
+                await q.edit_message_text(
+                    "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود.\n\n✓✓ توسط گیرنده باز شد",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("🔐 خواندن نجوا", callback_data=f"ws:{token}")
+                    ]]),
+                )
+            except TelegramError as exc:
+                # Reopening an already-read whisper can produce Message is not modified.
+                if "message is not modified" not in str(exc).lower():
+                    log.warning("Whisper receipt update failed: %s", type(exc).__name__)
