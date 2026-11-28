@@ -117,7 +117,16 @@ CREATE TABLE IF NOT EXISTS group_whispers(
 CREATE INDEX IF NOT EXISTS ix_whisper_expires ON group_whispers(expires_at);
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7)]
+SCHEMA_V8 = """
+CREATE TABLE IF NOT EXISTS group_bio_progress(
+    chat_id INTEGER PRIMARY KEY,
+    position INTEGER NOT NULL DEFAULT 0,
+    offset INTEGER NOT NULL,
+    step INTEGER NOT NULL
+);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7), (8, SCHEMA_V8)]
 
 
 class DB:
