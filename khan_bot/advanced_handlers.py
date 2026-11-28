@@ -14,6 +14,7 @@ from .config import _read_env_file
 from .group_features import GroupFun, SpamGuard, activity_stats, activity_top, activity_details
 from .group_lists import GroupLists
 from .group_extras import GroupExtras
+from .group_bios import next_bio, TOTAL_BIOS
 from .message_style import reply_ui, format_message
 from .store import Actor, MISSING, k_enabled
 from .text import has_link, norm
@@ -47,7 +48,7 @@ GROUP_TEXT_ALIASES = {
     "antilink": ("قفل لینک", "باز کردن لینک", "antilink", "anti link"),
     "badsticker": ("استیکر ممنوع", "استیکر بد", "badsticker", "bad sticker"),
     "goodsticker": ("رفع ممنوعیت استیکر", "استیکر مجاز", "goodsticker", "good sticker"),
-    "joke": ("جوک", "لطیفه", "لطیفه بگو", "joke"),
+    "bio": ("بیو", "بیوگرافی", "bio"),
     "poem": ("شعر", "شعر بگو", "poem"),
     "truth": ("حقیقت", "truth"),
     "dare": ("جرئت", "dare"),
@@ -712,10 +713,10 @@ class AdvancedHandlers:
             "• ضد اسپم / antispam on|off\n"
             "• قفل لینک / antilink on|off\n\n"
             "🎮 سرگرمی\n"
-            "• جوک / joke     • بازی / game\n"
+            "• بیو / bio     • بازی / game\n"
             "• شعر / poem   • چیستان / riddle\n"
             "• جرئت / dare  • حقیقت / truth\n"
-            "• اسپم / spam — چهار تبریک در یک پیام، با ریپلای\n"
+            "• اسپم ۱۸۸ / spam 188 — تکرار متن ریپلای در یک پیام\n"
             "• نجوا / whisper — نجوا با دکمه Inline، برای همه اعضا\n\n"
             "📊 آمار و فهرست‌ها\n"
             "• آمار / stats   • رتبه بندی / top\n"
@@ -779,7 +780,17 @@ class AdvancedHandlers:
             text = self.fun.plain_fun(key)
         await reply_ui(update.effective_message, text)
 
-    async def cmd_joke(self, update, ctx): await self._fun(update, ctx, "joke")
+    async def cmd_bio(self, update, ctx):
+        if not await self._admin(update):
+            return
+        if not self.store.feature_enabled(update.effective_chat.id, "fun"):
+            return
+        text, remaining = next_bio(self.store.db, update.effective_chat.id)
+        if text is None:
+            await reply_ui(update.effective_message,
+                "📜 همه بیوهای این گروه استفاده شده‌اند؛ برای جلوگیری از تکرار، بیوی قدیمی نمی‌فرستم.")
+            return
+        await reply_ui(update.effective_message, f"📝 بیو جدید\n\n{text}\n\n📚 بیوهای باقی‌مانده: {remaining:,}")
     async def cmd_poem(self, update, ctx): await self._fun(update, ctx, "poem")
     async def cmd_truth(self, update, ctx): await self._fun(update, ctx, "truth")
     async def cmd_dare(self, update, ctx): await self._fun(update, ctx, "dare")
@@ -884,7 +895,7 @@ class AdvancedHandlers:
         await self.extras.delete(update, ctx)
 
     async def cmd_spam(self, update, ctx):
-        await self.extras.congrats(update, ctx)
+        await self.extras.repeated_text(update, ctx)
 
     async def maybe_persian(self, update, ctx) -> bool:
         """فرمان‌های متنیِ دو‌زبانه؛ دسترسی فقط مدیران واقعی همین گروه."""
