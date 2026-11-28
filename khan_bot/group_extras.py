@@ -16,10 +16,10 @@ from collections import defaultdict
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram import InlineQueryResultArticle, InputTextMessageContent
-from telegram.error import TelegramError
+from telegram.error import BadRequest, TelegramError
 
 from .message_style import reply_ui
-from .premium_emoji import icon_for_button
+from .premium_emoji import custom_id, icon_for_button, replace_emoji_html
 from .text import norm
 
 log = logging.getLogger("khan_bot.group_extras")
@@ -212,14 +212,19 @@ class GroupExtras:
                 **icon_for_button("✍️ نوشتن نجوا", "WHISPER")[1],
             )
         ]])
-        await reply_ui(m,
-            "🤫 راهنمای نجوا\n"
-            "۱) دکمه «نوشتن نجوا» را بزن.\n"
-            "۲) پس از آیدی درج‌شده، متن نجوا را بنویس.\n"
-            "۳) نتیجه «ارسال نجوا» را انتخاب کن.\n"
-            "۴) فقط تو و گیرنده با دکمه «خواندن نجوا» می‌توانید متن را ببینید.\n"
-            "برای پاسخ، گیرنده «جواب نجوا» را بزند، متن را در ادامه بنویسد و «ارسال نجوا» را انتخاب کند.",
-            reply_markup=button)
+        prompt = "نجوا خود را بفرستید"
+        icon, matched = replace_emoji_html("🤫")
+        emoji_id = custom_id("WHISPER")
+        if emoji_id and not matched:
+            icon = f'<tg-emoji emoji-id="{emoji_id}">🤫</tg-emoji>'
+        try:
+            await m.reply_text(f"{icon} <b>{prompt}</b>", parse_mode="HTML", reply_markup=button)
+        except BadRequest as error:
+            if not any(word in str(error).lower() for word in ("emoji", "entity", "entities")):
+                raise
+            plain_button = InlineKeyboardButton("✍️ نوشتن نجوا", switch_inline_query_current_chat=f"{target.id} ")
+            await m.reply_text(f"🤫 <b>{prompt}</b>", parse_mode="HTML",
+                               reply_markup=InlineKeyboardMarkup([[plain_button]]))
 
 
     @staticmethod
