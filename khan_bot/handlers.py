@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from telegram import Update
 from telegram.error import BadRequest, TelegramError
@@ -451,7 +452,8 @@ class Handlers:
             await self.gw.send_message(msg.chat.id, o.text, photo=o.photo, buttons=o.kb)
 
     async def on_error(self, update, ctx: ContextTypes.DEFAULT_TYPE):
-        log.error("خطای کنترل‌نشده: %s", type(ctx.error).__name__)
+        detail = re.sub(r"\d{5,}:[A-Za-z0-9_-]+", "[REDACTED]", str(ctx.error))
+        log.error("خطای کنترل‌نشده: %s: %s", type(ctx.error).__name__, detail[:500])
         if isinstance(update, Update) and update.effective_message and update.effective_user:
             try:
                 if await self.allowed_user(update):
