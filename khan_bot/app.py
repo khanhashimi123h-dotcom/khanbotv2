@@ -36,6 +36,14 @@ def main():
         from .premium_pack import build_ids, save_pack
         import os
         name = os.getenv("KHAN_PREMIUM_PACK", "Easy_Theme").strip()
+        from .premium_emoji import register_emoji_pack
+        for candidate in dict.fromkeys([name, "RestrictedEmoji", "AnimatedIconsEmoji", "SparklesEmoji", "CrownMojis", "RGBHearts", "ColorReactions"]):
+            if not candidate:
+                continue
+            try:
+                register_emoji_pack(await application.bot.get_sticker_set(candidate))
+            except Exception as exc:
+                logging.getLogger("khan_bot").warning("Emoji mapping unavailable: %s (%s)", candidate, type(exc).__name__)
         if not name:
             return
         try:
