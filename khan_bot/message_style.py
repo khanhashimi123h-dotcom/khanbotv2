@@ -3,8 +3,9 @@
 Built-in replies pass through format_message. User-authored custom templates
 remain outside this formatter so their content is not silently altered.
 """
-from html import escape
 from __future__ import annotations
+
+from .premium_emoji import decorated_message
 
 MAX_REPLY_CHARS = 4000
 
@@ -61,26 +62,24 @@ def format_message(text: str, *, topic: str | None = None) -> str:
     return output
 
 
-async def reply_ui(message, text: str, **kwargs):
-    """Use the clean formatter for built-in reply messages."""
-    return await message.reply_text(format_message(text), **kwargs)
 
 async def reply_ui(message, text: str, **kwargs):
+    """Consistent clean replies, with an optional real Telegram Custom Emoji."""
     body = format_message(text)
-
-    # حفظ سازگاری با پیام‌هایی که قالب خاص دارند
-    if kwargs.get("parse_mode") or kwargs.get("entities"):
-        return await message.reply_text(body, **kwargs)
-
-    # شناسه واقعی ایموجی سفارشی از مثال رسمی تلگرام
-    premium = (
-        '<tg-emoji emoji-id="5368324170671202286">'
-        '👍</tg-emoji> '
+    clean_kwargs = dict(kwargs)
+    decorated, premium_kwargs = decorated_message(
+        body, parse_mode=clean_kwargs.get("parse_mode"), entities=clean_kwargs.get("entities")
     )
-
-    return await message.reply_text(
-        premium + escape(body),
-        parse_mode="HTML",
-        **kwargs
-    )
-
+    if not premium_kwargs:
+        return await message.reply_text(body, **clean_kwargs)
+    try:
+        return await message.reply_text(decorated, **{**clean_kwargs, **premium_kwargs})
+    except Exception as error:
+        # Only fall back if Telegram rejected custom emoji formatting; do not
+        # mask network failures, permissions or arbitrary errors.
+        reason = str(error).lower()
+        if type(error).__name__ == "BadRequest" and any(
+            marker in reason for marker in ("emoji", "can't parse entities", "entity", "parse")
+        ):
+            return await message.reply_text(body, **clean_kwargs)
+        raise
