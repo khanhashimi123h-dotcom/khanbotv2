@@ -582,24 +582,37 @@ class AdvancedHandlers:
             rank = "👤 عضو عادی"
         else:
             rank = "نامشخص"
-        honorary_title = f"\nمقام: {rank}"
         text = (
-            f"👤 پروفایل عضو گروه\n"
-            f"نام: {name[:80]}\nنام کاربری: {username}\n"
-            f"آیدی عددی: {target}{honorary_title}\n"
-            f"📊 فعالیت ثبت‌شده در همین گروه:\n"
-            f"امروز: {d['today']} پیام\nدیروز: {d['yesterday']} پیام\n"
-            f"۷ روز اخیر: {d['week']} پیام\n۳۰ روز اخیر: {d['month']} پیام\n"
-            f"مجموع پیام‌ها: {d['total']}\nروزهای فعال: {d['active_days']}\n"
-            f"امتیاز سرگرمی: {d['points']}\nسطح بازی: {1 + max(0, d['points']) // 5}\n"
-            "ℹ️ آمار فقط از زمان فعال بودن ثبت فعالیت ربات است؛ پیام‌های قدیمی یا خصوصی قابل بازیابی نیستند."
+            f"💎 پروفایل عضو گروه\n\n"
+            f"👤 نام: {name[:80]}\n"
+            f"🔗 نام کاربری: {username}\n"
+            f"🆔 آیدی عددی: {target}\n"
+            f"👑 مقام: {rank}\n\n"
+            f"📊 گزارش فعالیت\n"
+            f"💬 امروز: {d['today']} پیام\n"
+            f"📅 دیروز: {d['yesterday']} پیام\n"
+            f"📈 ۷ روز اخیر: {d['week']} پیام\n"
+            f"🗓️ ۳۰ روز اخیر: {d['month']} پیام\n"
+            f"🔥 مجموع پیام‌ها: {d['total']}\n"
+            f"⚡ روزهای فعال: {d['active_days']}\n\n"
+            f"🎮 سرگرمی و افتخارات\n"
+            f"⭐ امتیاز: {d['points']}\n"
+            f"🏆 سطح: {1 + max(0, d['points']) // 5}\n\n"
+            "ℹ️ آمار از زمان فعال بودن ثبت فعالیت ربات است."
         )
+        from .premium_emoji import replace_emoji_html
+        def profile_html(body):
+            return "\n".join(
+                "<b>" + replace_emoji_html(line)[0] + "</b>"
+                if i == 0 or line in ("📊 گزارش فعالیت", "🎮 سرگرمی و افتخارات")
+                else replace_emoji_html(line)[0]
+                for i, line in enumerate(body.splitlines())
+            )
         try:
             photos = await ctx.bot.get_user_profile_photos(target, limit=1)
             if photos.total_count and photos.photos:
                 plain_caption = format_message(text)[:970]
-                decorated, premium_kwargs = decorated_message(plain_caption)
-                caption = decorated if premium_kwargs else bold_ui(plain_caption)
+                caption = profile_html(plain_caption)
                 caption_kwargs = {"parse_mode": "HTML"}
                 await m.reply_photo(
                     photos.photos[0][0].file_id,
