@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import random
 import re
 
 from telegram import Update
@@ -26,18 +25,6 @@ from .text import has_link, norm
 from .tg_gateway import to_markup
 
 log = logging.getLogger("khan_bot.handlers")
-
-
-BOT_CALL_REPLIES = (
-    "حاضرم رفیق، بگو.",
-    "بفرمایید، گوش می‌کنم.",
-    "هستم وطندار، چی گپ است؟",
-    "جانم رفیق، صدایم کردی؟",
-    "همین‌جا هستم، بگو چه کمکی کنم.",
-    "بگو وطندار، نوبت گپ توست.",
-    "آمدم رفیق، چه خبر داری؟",
-    "گوشم به توست، بفرما.",
-)
 
 
 # گروه: تمام فرمان‌های ثابت انگلیسی با / ثبت می‌شوند. نام‌های متنی در
@@ -370,8 +357,7 @@ class Handlers:
             if await self.advanced.inspect(update):
                 return
             if norm(m.text or "") == "ربات":
-                greeting = "اول سلام وطندارا!"
-                await reply_ui(m, f"{greeting}\n{random.choice(BOT_CALL_REPLIES)}", do_quote=True)
+                await reply_ui(m, "اول سلام وطندارا!", do_quote=True)
                 return
             if norm(text) in ("نجوا", "whisper"):
                 await self.advanced.extras.whisper_help(update, ctx)
