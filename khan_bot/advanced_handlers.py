@@ -32,6 +32,7 @@ PERMISSION_KEYS = (
 # نام‌های هم‌ارز فارسی و انگلیسیِ فرمان‌های گروه.
 # فرمان‌های اسلش تلگرام فقط با حروف انگلیسی ثبت می‌شوند؛ فارسی بدون / است.
 GROUP_TEXT_ALIASES = {
+    "invite_panel": ("لینک",),
     "ban": ("بن", "مسدود", "ban"),
     "unban": ("رفع بن", "آن بن", "انبن", "رفع مسدودیت", "unban"),
     "promote": ("ادمین کن", "مدیر کن", "ترفیع", "promote"),
@@ -119,6 +120,49 @@ class AdvancedHandlers:
         if not await self.auth.is_group_staff(update.effective_chat.id, update.effective_user.id):
             return False  # اعضای عادی هیچ پاسخی نمی‌گیرند
         return True
+
+    async def cmd_invite_panel(self, update, ctx):
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        if not await self._admin(update):
+            return
+        if not await self._caller_permission(update, ctx, "can_invite_users"):
+            return
+        uid = update.effective_user.id
+        keyboard = [[InlineKeyboardButton(label, callback_data=f"invite:{uid}:{kind}")]
+                    for label, kind in (("♾️ لینک دائمی", "permanent"),
+                                        ("🔑 لینک یک‌بار مصرف", "single"),
+                                        ("🖼️ لینک همراه عکس", "photo"))]
+        await reply_ui(update.effective_message, "🔗 مدیریت لینک دعوت گروه\nنوع لینک را انتخاب کنید.",
+                       reply_markup=InlineKeyboardMarkup(keyboard))
+
+    async def invite_callback(self, update, ctx):
+        q = update.callback_query
+        parts = (q.data or "").split(":")
+        if len(parts) != 3 or parts[1] != str(q.from_user.id) or parts[2] not in ("permanent", "single", "photo"):
+            await q.answer("این پنل برای شما نیست.", show_alert=True)
+            return
+        if not await self._admin(update):
+            await q.answer()
+            return
+        cid = update.effective_chat.id
+        try:
+            actor = await ctx.bot.get_chat_member(cid, q.from_user.id)
+            if actor.status not in ("creator", "owner") and not (actor.status == "administrator" and actor.can_invite_users):
+                await q.answer("مجوز دعوت اعضا لازم است.", show_alert=True)
+                return
+            await q.answer()
+            kind = parts[2]
+            link = await ctx.bot.create_chat_invite_link(cid, member_limit=1 if kind == "single" else None)
+            label = "🔑 لینک با ظرفیت یک عضو" if kind == "single" else "🔗 لینک دعوت بدون تاریخ انقضا"
+            body = f"{label}\n{link.invite_link}"
+            if kind == "photo":
+                chat = await ctx.bot.get_chat(cid)
+                if chat.photo:
+                    await ctx.bot.send_photo(cid, chat.photo.big_file_id, caption=body)
+                    return
+            await reply_ui(q.message, body)
+        except TelegramError:
+            await reply_ui(q.message, "⚠️ ساخت لینک انجام نشد؛ مجوز دعوت اعضا برای ربات را بررسی کنید.")
 
     async def _caller_permission(self, update, ctx, name: str) -> bool:
         """عضویت مدیریتی کافی نیست؛ حق همان اقدام هم باید وجود داشته باشد."""
