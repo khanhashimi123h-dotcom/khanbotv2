@@ -215,10 +215,20 @@ class GroupExtras:
             "🤫 راهنمای نجوا\n"
             "۱) دکمه «نوشتن نجوا» را بزن.\n"
             "۲) پس از آیدی درج‌شده، متن نجوا را بنویس.\n"
-            "۳) نتیجه «فرستادن نجوا» را انتخاب کن.\n"
-            "۴) فقط تو و گیرنده با دکمه «خواندن نجوا» می‌توانید متن را ببینید.",
+            "۳) نتیجه «ارسال نجوا» را انتخاب کن.\n"
+            "۴) فقط تو و گیرنده با دکمه «خواندن نجوا» می‌توانید متن را ببینید.\n"
+            "برای پاسخ، گیرنده «جواب نجوا» را بزند، متن را در ادامه بنویسد و «ارسال نجوا» را انتخاب کند.",
             reply_markup=button)
 
+
+    @staticmethod
+    def whisper_keyboard(token: str) -> InlineKeyboardMarkup:
+        read, read_icon = icon_for_button("🔐 خواندن نجوا", "WHISPER")
+        reply, reply_icon = icon_for_button("↩️ جواب نجوا", "WHISPER")
+        return InlineKeyboardMarkup([[
+            InlineKeyboardButton(read, callback_data=f"ws:{token}", **read_icon),
+            InlineKeyboardButton(reply, switch_inline_query_current_chat=f"reply:{token} ", **reply_icon),
+        ]])
 
     def save_whisper(self, sender_id: int, recipient_id: int, body: str) -> str:
         token = secrets.token_urlsafe(12)
@@ -240,13 +250,24 @@ class GroupExtras:
         if getattr(q, "chat_type", None) in ("private", "channel", "sender"):
             await q.answer([], cache_time=0, is_personal=True)
             return
-        match = re.fullmatch(r"\s*(\d{1,20})\s+(.+?)\s*", q.query or "", flags=re.S)
+        match = re.fullmatch(r"\s*(\d{1,20}|reply:[A-Za-z0-9_-]{16})\s+(.+?)\s*", q.query or "", flags=re.S)
         if not match:
             await q.answer([], cache_time=0, is_personal=True)
             return
-        recipient = int(match.group(1))
+        target = match.group(1)
+        if target.startswith("reply:"):
+            parent = self.store.db.one(
+                "SELECT sender_id FROM group_whispers WHERE token=? AND recipient_id=? AND expires_at>=?",
+                (target[6:], q.from_user.id, int(time.time())),
+            )
+            if not parent:
+                await q.answer([], cache_time=0, is_personal=True)
+                return
+            recipient = parent["sender_id"]
+        else:
+            recipient = int(target)
         body = match.group(2).strip()
-        if recipient <= 0 or recipient == q.from_user.id or not body or len(body) > MAX_WHISPER_LEN:
+        if not 0 < recipient < 2**63 or recipient == q.from_user.id or not body or len(body) > MAX_WHISPER_LEN:
             await q.answer([], cache_time=0, is_personal=True)
             return
         token = self.save_whisper(q.from_user.id, recipient, body)
@@ -257,13 +278,7 @@ class GroupExtras:
             input_message_content=InputTextMessageContent(
                 "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود.\n\n○ هنوز باز نشده"
             ),
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton(
-                    *icon_for_button("🔐 خواندن نجوا", "WHISPER")[:1],
-                    callback_data=f"ws:{token}",
-                    **icon_for_button("🔐 خواندن نجوا", "WHISPER")[1],
-                )
-            ]]),
+            reply_markup=self.whisper_keyboard(token),
         )
         await q.answer([article], cache_time=0, is_personal=True)
 
@@ -294,9 +309,7 @@ class GroupExtras:
             try:
                 await q.edit_message_text(
                     "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود.\n\n✓✓ توسط گیرنده باز شد",
-                    reply_markup=InlineKeyboardMarkup([[
-                        InlineKeyboardButton("🔐 خواندن نجوا", callback_data=f"ws:{token}")
-                    ]]),
+                    reply_markup=self.whisper_keyboard(token),
                 )
             except TelegramError as exc:
                 # Reopening an already-read whisper can produce Message is not modified.
