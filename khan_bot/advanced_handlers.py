@@ -386,7 +386,6 @@ class AdvancedHandlers:
         try:
             creator, _ = await self._role_permission(update, ctx)
             if not creator:
-                await reply_ui(m, "⛔ فقط مالک اصلی تلگرام می‌تواند معاون تعیین کند.")
                 return
             target = await self._target_id(m, ctx)
             if not target:
