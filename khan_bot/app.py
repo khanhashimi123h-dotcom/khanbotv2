@@ -39,13 +39,17 @@ def main():
         from .premium_emoji import register_emoji_pack
         if not name:
             return
-        try:
-            pack = await application.bot.get_sticker_set(name)
-            register_emoji_pack(pack)
-            save_pack(store.db, name, build_ids(pack))
-            logging.getLogger("khan_bot").info("Unified custom emoji theme loaded: %s", name)
-        except Exception as exc:
-            logging.getLogger("khan_bot").warning("Custom emoji pack unavailable: %s", type(exc).__name__)
+        for pack_name in dict.fromkeys((name, "PowerCodeAntiSpam")):
+            try:
+                pack = await application.bot.get_sticker_set(pack_name)
+                ids = build_ids(pack)
+                register_emoji_pack(pack, append=pack_name != name)
+                if pack_name == name:
+                    save_pack(store.db, name, ids)
+                logging.getLogger("khan_bot").info("Custom emoji pack loaded: %s", pack_name)
+            except Exception as exc:
+                logging.getLogger("khan_bot").warning("Custom emoji pack %s unavailable: %s",
+                                                      pack_name, type(exc).__name__)
 
     app = (
         Application.builder().token(cfg.token).post_init(load_default_emoji_pack)

@@ -32,10 +32,11 @@ def set_runtime_pack(ids: dict[str, str]) -> None:
 
 _MATCH_IDS: dict[str, tuple[str, str]] = {}
 
-def register_emoji_pack(pack):
+def register_emoji_pack(pack, *, append=False):
     if getattr(pack, "sticker_type", "") != "custom_emoji":
         return
-    _MATCH_IDS.clear()
+    if not append:
+        _MATCH_IDS.clear()
     for sticker in pack.stickers:
         alt = getattr(sticker, "emoji", None)
         eid = getattr(sticker, "custom_emoji_id", None)
