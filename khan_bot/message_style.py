@@ -3,6 +3,7 @@
 Built-in replies pass through format_message. User-authored custom templates
 remain outside this formatter so their content is not silently altered.
 """
+from html import escape
 from __future__ import annotations
 
 MAX_REPLY_CHARS = 4000
@@ -63,3 +64,23 @@ def format_message(text: str, *, topic: str | None = None) -> str:
 async def reply_ui(message, text: str, **kwargs):
     """Use the clean formatter for built-in reply messages."""
     return await message.reply_text(format_message(text), **kwargs)
+
+async def reply_ui(message, text: str, **kwargs):
+    body = format_message(text)
+
+    # حفظ سازگاری با پیام‌هایی که قالب خاص دارند
+    if kwargs.get("parse_mode") or kwargs.get("entities"):
+        return await message.reply_text(body, **kwargs)
+
+    # شناسه واقعی ایموجی سفارشی از مثال رسمی تلگرام
+    premium = (
+        '<tg-emoji emoji-id="5368324170671202286">'
+        '👍</tg-emoji> '
+    )
+
+    return await message.reply_text(
+        premium + escape(body),
+        parse_mode="HTML",
+        **kwargs
+    )
+
