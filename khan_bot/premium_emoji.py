@@ -1,0 +1,78 @@
+"""Telegram Premium custom emojis for built-in messages and inline buttons.
+
+The bot-owner Premium subscription is required by the Telegram Bot API.
+Configure category IDs with Railway Variables. The public documented example
+ID is used as an initial preview until the owner supplies their own IDs.
+User-authored HTML/entities are intentionally not transformed.
+"""
+from __future__ import annotations
+
+import os
+import re
+from html import escape
+
+# Public Telegram custom-emoji example; replace with the ID of your preferred
+# emoji in Railway Variables. It is not a secret and not a bot token.
+DEFAULT_EMOJI_ID = "5368324170671202286"
+FALLBACK = "👍"
+CATEGORIES = ("GENERAL", "SECURITY", "ROLES", "FUN", "STATS", "HELP", "WHISPER")
+
+
+def enabled() -> bool:
+    return os.getenv("KHAN_PREMIUM_ENABLED", "1").strip().lower() not in {"0", "no", "false", "off"}
+
+
+def category_for_text(text: str) -> str:
+    text = str(text or "").lower()
+    if any(x in text for x in ("نجوا", "whisper", "🔐")):
+        return "WHISPER"
+    if any(x in text for x in ("معاون", "مالک", "ترفیع", "عزل", "مدیر", "مقام", "👑", "ویژه")):
+        return "ROLES"
+    if any(x in text for x in ("سکوت", "بن ", "بن شد", "قفل", "اخطار", "ضد اسپم", "🛡", "⛔")):
+        return "SECURITY"
+    if any(x in text for x in ("بیو", "بازی", "چیستان", "شعر", "سرگرمی", "🎮")):
+        return "FUN"
+    if any(x in text for x in ("آمار", "پینگ", "فعالیت", "رتبه", "لیست", "📊")):
+        return "STATS"
+    if any(x in text for x in ("راهنما", "کاربرد", "پنل", "⚙", "تنظیمات")):
+        return "HELP"
+    return "GENERAL"
+
+
+def custom_id(category: str = "GENERAL") -> str | None:
+    if not enabled():
+        return None
+    category = str(category or "GENERAL").upper()
+    if category not in CATEGORIES:
+        category = "GENERAL"
+    value = os.getenv(f"KHAN_PREMIUM_EMOJI_{category}_ID", "").strip()
+    if not value:
+        value = os.getenv("KHAN_PREMIUM_EMOJI_GENERAL_ID", "").strip() or DEFAULT_EMOJI_ID
+    return value if value.isdecimal() and int(value) > 0 else None
+
+
+def decorated_message(text: str, *, category: str | None = None, parse_mode=None, entities=None):
+    """Return (text, kwargs) for plain bot replies.
+
+    Existing formatted replies keep their original parse mode/entities; escaping
+    them here would break content authored intentionally with HTML/Markdown.
+    """
+    raw = str(text or "")
+    if not raw or parse_mode is not None or entities is not None:
+        return raw, {}
+    eid = custom_id(category or category_for_text(raw))
+    if not eid:
+        return raw, {}
+    prefix = f'<tg-emoji emoji-id="{eid}">{FALLBACK}</tg-emoji> '
+    return prefix + escape(raw), {"parse_mode": "HTML"}
+
+
+def icon_for_button(label: str, category: str | None = None):
+    """Return (label, kwargs) for PTB 22.8+ InlineKeyboardButton."""
+    eid = custom_id(category or category_for_text(label))
+    if not eid:
+        return str(label), {}
+    # Existing buttons usually have an ordinary emoji at the start. Remove it
+    # so the Premium icon is shown once, not duplicated.
+    stripped = re.sub(r"^[^\w]+", "", str(label)).strip()
+    return stripped or str(label), {"icon_custom_emoji_id": eid}
