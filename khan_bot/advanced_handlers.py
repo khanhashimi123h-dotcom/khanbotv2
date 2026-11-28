@@ -154,7 +154,7 @@ class AdvancedHandlers:
                 or not await self._needed(update, "restrict")):
             return
         m, chat = update.effective_message, update.effective_chat
-        target = self._target_id(m, ctx)
+        target = await self._target_id(m, ctx)
         if not target:
             await reply_ui(m, "برای بن کردن روی پیام عضو ریپلای کن و «بن» یا /ban بفرست؛ یا /ban آیدی_عددی")
             return
@@ -181,7 +181,7 @@ class AdvancedHandlers:
                 or not await self._needed(update, "restrict")):
             return
         m, chat = update.effective_message, update.effective_chat
-        target = self._target_id(m, ctx)
+        target = await self._target_id(m, ctx)
         if not target:
             await reply_ui(m, "روی پیام شخص ریپلای کن و «رفع بن» بفرست؛ یا /unban آیدی_عددی")
             return
@@ -192,16 +192,31 @@ class AdvancedHandlers:
         except TelegramError:
             await reply_ui(m, "❌ رفع بن انجام نشد. آیدی و مجوزهای ربات را بررسی کن.")
 
-    @staticmethod
-    def _target_id(message, ctx):
+    async def _target_id(self, message, ctx):
+        import re
+        args = getattr(ctx, "args", None) or []
+        mentions = [x for x in args if re.fullmatch(r"@[A-Za-z0-9_]{1,32}", x)]
+        if mentions:
+            username = mentions[0][1:].lower()
+            chat_id = message.chat_id
+            rows = self.store.db.all(
+                "SELECT user_id FROM member_profiles WHERE chat_id=? AND lower(ltrim(username,'@'))=?",
+                (chat_id, username))
+            for row in rows:
+                try:
+                    member = await ctx.bot.get_chat_member(chat_id, row["user_id"])
+                    if (member.user.username or "").lower() == username:
+                        return member.user.id
+                except TelegramError:
+                    continue
+            return None
         replied = getattr(message, "reply_to_message", None)
         if replied and getattr(replied, "from_user", None):
             return replied.from_user.id
-        args = getattr(ctx, "args", None)
         if args and args[0].isdigit():
             return int(args[0])
-        text = norm(message.text or "").split()
-        return int(text[-1]) if len(text) > 1 and text[-1].isdigit() else None
+        words = norm(message.text or "").split()
+        return int(words[-1]) if len(words) > 1 and words[-1].isdigit() else None
 
     async def cmd_promote(self, update, ctx):
         """ارتقای عضو فعلی به ادمین پایه؛ فقط ادمینی که حق افزودن مدیر دارد."""
@@ -226,7 +241,7 @@ class AdvancedHandlers:
             if bot_admin.status != "administrator" or not getattr(bot_admin, "can_promote_members", False):
                 await reply_ui(m, "⚠️ ربات باید ادمین باشد و مجوز «Add New Admins» داشته باشد.")
                 return
-            target = self._target_id(m, ctx)
+            target = await self._target_id(m, ctx)
             if not target:
                 await reply_ui(m, "روی پیام عضو ریپلای کن و «ترفیع» بنویس.")
                 return
@@ -266,7 +281,7 @@ class AdvancedHandlers:
         if chat.type != "supergroup":
             await reply_ui(m, "⚠️ برای عزل از طریق ربات، گروه باید Supergroup باشد.")
             return
-        target = self._target_id(m, ctx)
+        target = await self._target_id(m, ctx)
         if not target:
             await reply_ui(m, "روی پیام مدیر ریپلای کن و «عزل» بنویس. یا /demote آیدی_عددی را بفرست.")
             return
@@ -356,7 +371,7 @@ class AdvancedHandlers:
             if not creator:
                 await reply_ui(m, "⛔ فقط مالک اصلی تلگرام می‌تواند معاون تعیین کند.")
                 return
-            target = self._target_id(m, ctx)
+            target = await self._target_id(m, ctx)
             if not target:
                 await reply_ui(m, "🔰 روی پیام یکی از مدیران ریپلای کن و بنویس «معاون».")
                 return
@@ -395,7 +410,7 @@ class AdvancedHandlers:
             if existing is None:
                 await reply_ui(m, "ℹ️ معاون برای این گروه تعیین نشده است.")
                 return
-            target = self._target_id(m, ctx)
+            target = await self._target_id(m, ctx)
             if target and target != existing:
                 await reply_ui(m, "⚠️ این شخص معاون فعلی نیست.")
                 return
@@ -414,7 +429,7 @@ class AdvancedHandlers:
             if not (creator or deputy):
                 await reply_ui(m, "⛔ فقط مالک اصلی یا معاون می‌توانند عنوان مالک افتخاری را بردارند.")
                 return
-            target = self._target_id(m, ctx)
+            target = await self._target_id(m, ctx)
             if not target:
                 await reply_ui(m, "روی پیام مالک افتخاری ریپلای کن و بنویس «رفع مالک».")
                 return
@@ -441,7 +456,7 @@ class AdvancedHandlers:
             if not (is_creator or is_deputy):
                 return  # حفظ رفتار قبلی: ادمین عادی جواب اضافی نمی‌گیرد
 
-            target = self._target_id(m, ctx)
+            target = await self._target_id(m, ctx)
             if not target:
                 await reply_ui(m, "روی پیام یکی از مدیران ریپلای کن و «مالک» بنویس. این فقط عنوان داخلی ربات است.")
                 return
@@ -513,7 +528,7 @@ class AdvancedHandlers:
                 or not await self._needed(update, "restrict")):
             return
         m, cid = update.effective_message, update.effective_chat.id
-        target = self._target_id(m, ctx)
+        target = await self._target_id(m, ctx)
         if not target:
             await reply_ui(m, "روی پیام عضو ریپلای کن و «رفع سکوت» بنویس.")
             return
@@ -548,7 +563,7 @@ class AdvancedHandlers:
         if caller_member.status not in ("creator", "owner", "administrator"):
             await reply_ui(m, "⛔ نمایش گزارش «ایدی» مخصوص مدیران همین گروه است.")
             return
-        target = self._target_id(m, ctx) or caller.id
+        target = await self._target_id(m, ctx) or caller.id
         replied = getattr(m, "reply_to_message", None)
         user = getattr(replied, "from_user", None) if replied and replied.from_user and replied.from_user.id == target else None
         if user is None:
