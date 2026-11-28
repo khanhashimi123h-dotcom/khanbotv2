@@ -135,6 +135,8 @@ class Handlers:
         async def guarded(update, ctx):
             if await self.allowed_user(update):
                 return await func(update, ctx)
+            if update.effective_chat and update.effective_chat.type in ("group", "supergroup") and func.__name__.startswith("cmd_list_"):
+                await reply_ui(update.effective_message, "⚠️ فهرست فقط برای مدیر واقعی گروه فعال است. فعال بودن گروه و ادمین بودن ربات را بررسی کنید.")
         return guarded
 
     # ---------------------------------------------------------------- فرمان‌ها
@@ -449,7 +451,13 @@ class Handlers:
             await self.gw.send_message(msg.chat.id, o.text, photo=o.photo, buttons=o.kb)
 
     async def on_error(self, update, ctx: ContextTypes.DEFAULT_TYPE):
-        log.error("خطای کنترل‌نشده", exc_info=ctx.error)
+        log.error("خطای کنترل‌نشده: %s", type(ctx.error).__name__)
+        if isinstance(update, Update) and update.effective_message and update.effective_user:
+            try:
+                if await self.allowed_user(update):
+                    await update.effective_message.reply_text("⚠️ اجرای فرمان با خطا مواجه شد. گزارش هاست را بررسی کنید.")
+            except Exception:
+                log.warning("Unable to send command error notice")
 
     # ---------------------------------------------------------------- ثبت
     def register(self, app: Application):
