@@ -340,6 +340,19 @@ class Handlers:
         elif not self.group_ok(chat):
             return
         else:
+            # Keep identity lookup independent of activity statistics.
+            import time
+            now = int(time.time())
+            users = [u]
+            replied = getattr(m, "reply_to_message", None)
+            if replied and replied.from_user:
+                users.append(replied.from_user)
+            for member in users:
+                self.store.db.execute(
+                    "INSERT INTO member_profiles(chat_id,user_id,name,username,first_seen,last_seen) "
+                    "VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
+                    "name=excluded.name,username=excluded.username,last_seen=excluded.last_seen",
+                    (chat.id, member.id, member.full_name[:80], member.username or "", now, now))
             # اعضای عادی همچنان برای ضداسپم بررسی و در آمار شمارش می‌شوند.
             if await self.advanced.inspect(update):
                 return
