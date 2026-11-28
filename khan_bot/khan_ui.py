@@ -10,7 +10,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 
 BUTTONS = {
-    'kh:joke': ('😂 جوک', 'FUN'),
+    'kh:bio': ('📝 بیو', 'FUN'),
     'kh:quiz': ('🎮 بازی', 'FUN'),
     'kh:stats': ('📊 آمار من', 'STATS'),
     'kh:top': ('🏆 برترین‌ها', 'STATS'),
@@ -33,7 +33,7 @@ def _button(code: str):
 
 def group_menu():
     return InlineKeyboardMarkup([
-        [_button('kh:joke'), _button('kh:quiz')],
+        [_button('kh:bio'), _button('kh:quiz')],
         [_button('kh:stats'), _button('kh:top')],
         [_button('kh:lockhelp'), _button('kh:promotehelp')],
         [_button('kh:instructions')],
