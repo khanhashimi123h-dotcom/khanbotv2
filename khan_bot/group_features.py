@@ -93,6 +93,7 @@ class GroupFun:
     def __init__(self, store):
         self.store = store
         self.open_questions = {}
+        self.riddle_messages = {}
 
     def plain_fun(self, key: str) -> str:
         choices = {"joke": JOKES, "poem": POEMS, "truth": TRUTHS, "dare": DARES}
@@ -101,7 +102,11 @@ class GroupFun:
     def start(self, chat_id: int, kind: str):
         question, answers, display = random.choice(RIDDLES if kind == "riddle" else QUESTIONS)
         self.open_questions[chat_id] = (tuple(norm(a) for a in answers), display, time.monotonic() + 300)
-        prefix = "🧩 چیستان" if kind == "riddle" else "🏆 مسابقه"
+        if kind == "riddle":
+            self.riddle_messages[chat_id] = None
+            return f"🧩 چیستان: {question}\nروی همین پیام ریپلای کن و جوابت را بنویس، یا بنویس «جواب ...».\n⏱ فرصت: ۵ دقیقه"
+        self.riddle_messages.pop(chat_id, None)
+        prefix = "🏆 مسابقه"
         return f"{prefix}: {question}\nبرای جواب بنویس: جواب متن پاسخ\n⏱ فرصت: ۵ دقیقه"
 
     def answer(self, chat_id: int, user_id: int, name: str, raw: str) -> str:
@@ -111,10 +116,16 @@ class GroupFun:
         accepted, display, deadline = task
         if time.monotonic() > deadline:
             del self.open_questions[chat_id]
+            self.riddle_messages.pop(chat_id, None)
             return f"⌛ وقت تمام شد! پاسخ درست: {display}"
         if norm(raw) not in accepted:
+            if chat_id in self.riddle_messages:
+                del self.open_questions[chat_id]
+                del self.riddle_messages[chat_id]
+                return f"❌ جوابت اشتباه است. جواب درست «{display}» است."
             return "❌ هنوز درست نیست؛ دوباره تلاش کن!"
         del self.open_questions[chat_id]
+        self.riddle_messages.pop(chat_id, None)
         self.store.db.execute(
             "INSERT INTO fun_points(chat_id,user_id,name,points) VALUES(?,?,?,1) "
             "ON CONFLICT(chat_id,user_id) DO UPDATE SET name=excluded.name,points=fun_points.points+1",

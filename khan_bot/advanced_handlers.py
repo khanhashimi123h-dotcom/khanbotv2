@@ -892,6 +892,13 @@ class AdvancedHandlers:
             text = self.fun.start(update.effective_chat.id, key)
         else:
             text = self.fun.plain_fun(key)
+        if key == "riddle":
+            chat_id = update.effective_chat.id
+            round_state = self.fun.open_questions[chat_id]
+            sent = await reply_ui(update.effective_message, text)
+            if self.fun.open_questions.get(chat_id) is round_state:
+                self.fun.riddle_messages[chat_id] = sent.message_id
+            return
         await reply_ui(update.effective_message, text)
 
     async def cmd_bio(self, update, ctx):
@@ -912,18 +919,27 @@ class AdvancedHandlers:
     async def cmd_quiz(self, update, ctx): await self._fun(update, ctx, "quiz")
 
     async def cmd_answer(self, update, ctx):
-        if not await self._admin(update) or not self.store.feature_enabled(update.effective_chat.id, "fun"):
+        user = update.effective_user
+        if not user or user.is_bot or not self.active_group(update):
             return
-        args = list(getattr(ctx, "args", None) or [])
-        txt = update.effective_message.text or ""
-        if not args and norm(txt).startswith("جواب "):
-            args = txt.split()[1:]
-        if not args:
-            await reply_ui(update.effective_message, "مثال: /answer کابل یا «جواب کابل»")
+        chat_id = update.effective_chat.id
+        if not self.store.feature_enabled(chat_id, "fun"):
             return
-        u = update.effective_user
-        result = self.fun.answer(update.effective_chat.id, u.id, u.first_name, " ".join(args))
-        await reply_ui(update.effective_message, result)
+        message = update.effective_message
+        original = message.reply_to_message
+        raw = (message.text or "").strip()
+        parts = raw.split(maxsplit=1)
+        if parts and norm(parts[0]).split("@")[0] in ("جواب", "answer", "/answer"):
+            raw = parts[1] if len(parts) > 1 else ""
+        if original and original.from_user and original.from_user.id == ctx.bot.id and "چیستان:" in (original.text or "").split("\n", 1)[0]:
+            if original.message_id != self.fun.riddle_messages.get(chat_id):
+                await reply_ui(message, "این چیستان پایان یافته است.")
+                return
+        if not raw:
+            await reply_ui(message, "جوابت را بعد از «جواب» بنویس یا روی چیستان ریپلای کن.")
+            return
+        result = self.fun.answer(chat_id, user.id, user.first_name, raw)
+        await reply_ui(message, result, do_quote=True)
 
     async def cmd_ai(self, update, ctx):
         if not await self._admin(update):

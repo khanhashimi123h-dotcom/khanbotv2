@@ -358,6 +358,11 @@ class Handlers:
             if await self.advanced.inspect(update):
                 return
             command = norm(m.text or "")
+            reply_to_riddle = (replied and replied.from_user and replied.from_user.id == ctx.bot.id
+                               and "چیستان:" in (replied.text or "").split("\n", 1)[0])
+            if command and (reply_to_riddle or command.split()[0] in ("جواب", "answer")):
+                await self.advanced.cmd_answer(update, ctx)
+                return
             if command in ("به استیکر", "به عکس"):
                 await convert_reply(m, command)
                 return
@@ -489,7 +494,8 @@ class Handlers:
         for name in BASIC_COMMANDS:
             app.add_handler(CommandHandler(name, self.admin_command(getattr(self, "cmd_" + name))))
         for name in ADVANCED_COMMANDS:
-            app.add_handler(CommandHandler(name, self.admin_command(getattr(self.advanced, "cmd_" + name))))
+            handler = getattr(self.advanced, "cmd_" + name)
+            app.add_handler(CommandHandler(name, handler if name == "answer" else self.admin_command(handler)))
         for alias, target in EXTRA_SLASH_ALIASES.items():
             app.add_handler(CommandHandler(alias, self.admin_command(getattr(self.advanced, "cmd_" + target))))
         # group=-1 باعث می‌شود فرمان‌هایی که در گروه اجرا می‌شوند نیز در آمار حساب شوند.
