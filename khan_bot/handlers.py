@@ -12,6 +12,8 @@ from .advanced_handlers import AdvancedHandlers
 from .group_features import record_activity
 from .message_style import reply_ui, format_message
 from .premium_emoji import decorated_message
+from .premium_pack import (parse_pack_command, parse_pack_name, build_ids,
+                           restore_pack, save_pack, clear_pack)
 from .buttons import handle_callback_data
 from .group_panel import GroupPanel
 from .panel import Panel
@@ -28,7 +30,7 @@ log = logging.getLogger("khan_bot.handlers")
 # AdvancedHandlers و BASIC_TEXT_ALIASES پشتیبانی می‌شوند.
 BASIC_COMMANDS = (
     "start", "panel", "cancel", "id", "help", "rules", "warn", "emojiid",
-    "setrules", "setwelcome", "group_settings",
+    "setrules", "setwelcome", "group_settings", "setpack",
 )
 ADVANCED_COMMANDS = (
     "ban", "unban", "promote", "demote", "owner", "unowner", "deputy", "undeputy", "list_roles", "mute", "unmute", "lock", "unlock",
@@ -81,6 +83,7 @@ class Handlers:
     def __init__(self, store, auth, engine, panel: Panel, gpanel: GroupPanel, gw):
         self.store, self.auth, self.engine, self.panel, self.gpanel, self.gw = store, auth, engine, panel, gpanel, gw
         self.advanced = AdvancedHandlers(store, auth, gw)
+        restore_pack(store.db)  # Keep the pack after Railway restarts.
 
     # ---------------------------------------------------------------- ابزار
     @staticmethod
@@ -161,6 +164,41 @@ class Handlers:
     async def cmd_cancel(self, update: Update, ctx):
         if update.effective_chat.type == "private":
             await self.show(update, await self.panel.cancel(self.actor(update.effective_user)))
+
+    async def cmd_setpack(self, update: Update, ctx):
+        """The bot owner can apply one entire Telegram Premium emoji pack."""
+        m = update.effective_message
+        if not m or not self.auth.is_owner(update.effective_user.id):
+            return
+        text = m.text or ""
+        arg = parse_pack_command(text)
+        if arg is None:
+            # Slash command: /setpack URL (or /setpack off).
+            arg = " ".join(getattr(ctx, "args", None) or []).strip()
+        if not arg:
+            current = restore_pack(self.store.db)
+            status = f"پک فعلی: {current}" if current else "هنوز پک تنظیم نشده است."
+            await reply_ui(m, status + "\nبرای انتخاب: پک ایموجی https://t.me/addemoji/PACK_NAME\nبرای حذف: پک ایموجی خاموش")
+            return
+        if arg.lower() in ("خاموش", "حذف", "off", "remove"):
+            clear_pack(self.store.db)
+            await reply_ui(m, "✅ پک ایموجی برداشته شد. تنظیمات قبلی ایموجی فعال‌اند.")
+            return
+        try:
+            name = parse_pack_name(arg)
+            pack = await ctx.bot.get_sticker_set(name)
+            ids = build_ids(pack)
+        except ValueError as e:
+            await reply_ui(m, f"⚠️ {e}")
+            return
+        except TelegramError as e:
+            log.warning("emoji pack lookup failed: %s", e)
+            await reply_ui(m, "⚠️ پک ایموجی پیدا نشد یا تلگرام پاسخ نداد. لینک پک را بررسی کن.")
+            return
+        save_pack(self.store.db, name, ids)
+        await reply_ui(m, f"✅ پک ایموجی «{name}» فعال شد.\n" 
+                        "ایموجی‌های آن به‌صورت خودکار میان پیام‌ها و دکمه‌های پشتیبانی‌شده تقسیم شدند."
+                        "\nنیازی به واردکردن شناسه در Railway نیست.")
 
     async def cmd_emojiid(self, update: Update, ctx):
         """Get actual Custom Emoji IDs by replying to a Premium emoji message."""
@@ -276,6 +314,10 @@ class Handlers:
         first = text.split(None, 1)[0].lstrip("/").split("@")[0].lower() if text.startswith("/") else ""
         if first in RESERVED_COMMANDS or first in BASIC_COMMANDS or first in ADVANCED_COMMANDS or first in EXTRA_SLASH_ALIASES:
             return
+        # Owner may set the global Premium pack from private chat.
+        if chat.type == "private" and parse_pack_command(text) is not None:
+            await self.cmd_setpack(update, ctx)
+            return
         if chat.type == "private":
             if not await self.allowed_user(update):
                 return
@@ -304,6 +346,10 @@ class Handlers:
                 return
             # تنها فرمان ادمین واقعی اجرا می‌شود، بدون هیچ پاسخ به عضو عادی.
             if not await self.allowed_user(update):
+                return
+            # Group messages remain subject to anti-spam inspection above.
+            if parse_pack_command(text) is not None:
+                await self.cmd_setpack(update, ctx)
                 return
             if await self.advanced.maybe_persian(update, ctx):
                 return
