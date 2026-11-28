@@ -84,7 +84,6 @@ class Handlers:
     def __init__(self, store, auth, engine, panel: Panel, gpanel: GroupPanel, gw):
         self.store, self.auth, self.engine, self.panel, self.gpanel, self.gw = store, auth, engine, panel, gpanel, gw
         self.advanced = AdvancedHandlers(store, auth, gw)
-        self.najib_last = {}
         restore_pack(store.db)  # Keep the pack after Railway restarts.
 
     # ---------------------------------------------------------------- ابزار
@@ -360,24 +359,6 @@ class Handlers:
             # نجوا تنها استثنای اعضای عادی است؛ متن خصوصی هرگز در گروه نوشته نمی‌شود.
             if norm(text) in ("نجوا", "whisper"):
                 await self.advanced.extras.whisper_help(update, ctx)
-                return
-            if norm(text) in ("نجیب", "نجیب بروت", "نجیب بورت"):
-                import random
-                from time import monotonic
-                previous = self.najib_last.get(chat.id)
-                now = monotonic()
-                if previous and now - previous[0] < 12:
-                    return
-                jokes = (
-                    "😂 اول سلام وطندارا",
-                    "😂 تو چی کاره هستی؟",
-                    "😂 نظافت مرا چی شده او ملت",
-                    "😄 او مردم این هم موفقیعت اصلی",
-                )
-                choices = [j for j in jokes if not previous or j != previous[1]]
-                line = random.choice(choices)
-                self.najib_last[chat.id] = (now, line)
-                await reply_ui(m, line)
                 return
             # تنها فرمان ادمین واقعی اجرا می‌شود، بدون هیچ پاسخ به عضو عادی.
             if not await self.allowed_user(update):
