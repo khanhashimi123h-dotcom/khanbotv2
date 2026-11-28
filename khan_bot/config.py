@@ -41,6 +41,10 @@ def load_config(env_path: str = ".env") -> Config:
     for k in _KEYS:
         if os.environ.get(k):
             vals[k] = os.environ[k]
+    # Premium ID values may be supplied in .env locally or Railway Variables.
+    for key, value in vals.items():
+        if key == "KHAN_PREMIUM_ENABLED" or key.startswith("KHAN_PREMIUM_EMOJI_"):
+            os.environ.setdefault(key, value)
     token = vals.get("BOT_TOKEN", "").strip()
     if not token or token.lower().startswith("put-") or ":" not in token:
         raise ConfigError("توکن ربات در فایل .env تنظیم نشده است. مقدار BOT_TOKEN را از @BotFather بگیرید و در .env بنویسید.")
