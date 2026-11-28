@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-import os
+from .premium_emoji import icon_for_button
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 
@@ -22,13 +22,8 @@ BUTTONS = {
 
 def _button(code: str):
     label, category = BUTTONS[code]
-    emoji_id = os.getenv(f'KHAN_PREMIUM_EMOJI_{category}_ID', '').strip()
-    kwargs = {'callback_data': code}
-    # PTB v21 هم API kwargs را پشتیبانی می‌کند؛ Telegram Bot API در صورت
-    # Premium بودن مالک و داشتن شناسه معتبر، آیکن را نشان می‌دهد.
-    if emoji_id.isdigit():
-        kwargs['api_kwargs'] = {'icon_custom_emoji_id': emoji_id}
-    return InlineKeyboardButton(label, **kwargs)
+    label, emoji_kwargs = icon_for_button(label, category)
+    return InlineKeyboardButton(label, callback_data=code, **emoji_kwargs)
 
 
 def group_menu():
