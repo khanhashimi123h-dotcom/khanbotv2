@@ -38,7 +38,7 @@ BASIC_COMMANDS = (
 ADVANCED_COMMANDS = (
     "ban", "unban", "promote", "demote", "owner", "unowner", "deputy", "undeputy", "list_roles", "mute", "unmute", "lock", "unlock",
     "antispam", "antilink", "bio", "poem", "truth", "dare", "riddle", "quiz",
-    "answer", "stats", "top", "ai", "advanced", "badsticker", "goodsticker", "ping",
+    "answer", "stats", "top", "ai", "advanced", "badsticker", "goodsticker", "ping", "pin",
     "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",
     "special_add", "special_remove", "delete", "spam", "level", "medals", "game_rank",
 )
@@ -361,6 +361,9 @@ class Handlers:
             if await self.advanced.inspect(update):
                 return
             command = norm(m.text or "")
+            if command in ("پین", "pin"):
+                await self.advanced.cmd_pin(update, ctx)
+                return
             reply_to_riddle = (replied and replied.from_user and replied.from_user.id == ctx.bot.id
                                and "چیستان:" in (replied.text or "").split("\n", 1)[0])
             if command and (reply_to_riddle or command.split()[0] in ("جواب", "answer")):

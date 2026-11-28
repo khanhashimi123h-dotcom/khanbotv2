@@ -73,6 +73,7 @@ GROUP_TEXT_ALIASES = {
     "list_special": ("لیست اعضای ویژه", "لیست ویژه ها", "لیست ویژه", "list special", "list_special"),
     "special_add": ("ویژه کن", "special add", "special_add"),
     "special_remove": ("رفع ویژه", "special remove", "special_remove"),
+    "pin": ("پین", "pin"),
     "ping": ("پینگ", "پنگ", "ping"),
     "delete": ("حذف", "delete", "purge", "del"),
     "spam": ("اسپم", "spam"),
@@ -818,8 +819,23 @@ class AdvancedHandlers:
             "🛡️ مدیریت:\nبن: مسدود کردن عضو\nرفع بن: آزاد کردن عضو\nسکوت ۱۰: سکوت برای ده دقیقه\nرفع سکوت: پایان سکوت\nحذف: حذف پیام انتخابی\nحذف ۱۲: حذف دوازده پیام اخیر\nقفل گروه: بستن چت\nرفع قفل: باز کردن چت\nباز کردن لینک: برداشتن قفل لینک\n\n"
             "🎮 سرگرمی:\nبیو: دریافت بیو\nشعر: دریافت شعر\nبازی: شروع مسابقه\nچیستان: دریافت معما\nجواب کابل: نمونه پاسخ به معما\nحقیقت: دریافت سؤال\nجرئت: دریافت چالش\nنجوا: روی پیام گیرنده پاسخ بده و دکمه نوشتن نجوا را بزن\nسطح: دیدن سطح بازی\nمدال: دیدن افتخارات\nرتبه بازی: بهترین بازیکنان\nچالش روزانه: دریافت سؤال روز\n\n"
             "📊 اطلاعات:\nایدی: مشخصات و مقام عضو\nآمار: تعداد پیام‌ها\nرتبه بندی: اعضای فعال\nلیست مدیران، لیست مالکین، لیست بن، لیست سکوت، لیست ویژه: دیدن فهرست مربوطه\n\n"
-            "⚙️ ابزارها:\nپینگ: سرعت پاسخ ربات\nهوش مصنوعی سلام: نمونه پرسش\nکاربرد: همین راهنما\n"
+            "⚙️ ابزارها:\nپین: روی پیام دلخواه ریپلای کن تا سنجاق شود.\nپینگ: سرعت پاسخ ربات\nهوش مصنوعی سلام: نمونه پرسش\nکاربرد: همین راهنما\n"
             "فرمان‌های مدیریتی مخصوص مدیران هستند؛ نجوا برای همه اعضا است.")
+
+    async def cmd_pin(self, update, ctx):
+        if not await self._admin(update):
+            return
+        message = update.effective_message
+        target = message.reply_to_message
+        if not target:
+            await reply_ui(message, "روی پیامی که می‌خواهی سنجاق شود ریپلای کن و بنویس «پین».")
+            return
+        if not await self._caller_permission(update, ctx, "can_pin_messages"):
+            return
+        try:
+            await ctx.bot.pin_chat_message(chat_id=message.chat_id, message_id=target.message_id)
+        except TelegramError:
+            await reply_ui(message, "پین انجام نشد. دسترسی «سنجاق پیام‌ها» برای ربات و موجود بودن پیام را بررسی کن.")
 
     async def cmd_ping(self, update, ctx):
         """زمان یک درخواست واقعی به API تلگرام؛ نه پینگ ICMP سرور."""
