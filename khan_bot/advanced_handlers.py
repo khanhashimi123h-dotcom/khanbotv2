@@ -556,9 +556,6 @@ class AdvancedHandlers:
         d = activity_details(self.store, chat.id, target)
         name = user.full_name or d['name'] or str(target)
         username = "@" + user.username if user.username else "ندارد"
-        last = (datetime.fromtimestamp(d['last_seen'], timezone.utc)
-                .astimezone(timezone(timedelta(minutes=self.store.tz)))
-                .strftime('%Y-%m-%d %H:%M') if d['last_seen'] else "هنوز ثبت نشده")
         honorary = self.store.db.one(
             "SELECT title FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
         honorary_title = f"\n🎖️ نقش داخل ربات: {honorary['title']}" if honorary else ""
@@ -570,7 +567,7 @@ class AdvancedHandlers:
             f"امروز: {d['today']} پیام\nدیروز: {d['yesterday']} پیام\n"
             f"۷ روز اخیر: {d['week']} پیام\n۳۰ روز اخیر: {d['month']} پیام\n"
             f"مجموع پیام‌ها: {d['total']}\nروزهای فعال: {d['active_days']}\n"
-            f"امتیاز سرگرمی: {d['points']}\nآخرین فعالیت ثبت‌شده: {last} (وقت کابل/تنظیم ربات)\n"
+            f"امتیاز سرگرمی: {d['points']}\n"
             "ℹ️ آمار فقط از زمان فعال بودن ثبت فعالیت ربات است؛ پیام‌های قدیمی یا خصوصی قابل بازیابی نیستند."
         )
         try:
@@ -791,12 +788,12 @@ class AdvancedHandlers:
             return
         if not self.store.feature_enabled(update.effective_chat.id, "fun"):
             return
-        text, remaining = next_bio(self.store.db, update.effective_chat.id)
+        text, _remaining = next_bio(self.store.db, update.effective_chat.id)
         if text is None:
             await reply_ui(update.effective_message,
                 "📜 همه بیوهای این گروه استفاده شده‌اند؛ برای جلوگیری از تکرار، بیوی قدیمی نمی‌فرستم.")
             return
-        await reply_ui(update.effective_message, f"📝 بیو جدید\n\n{text}\n\n📚 بیوهای باقی‌مانده: {remaining:,}")
+        await reply_ui(update.effective_message, f"📝 بیو جدید\n\n{text}")
     async def cmd_poem(self, update, ctx): await self._fun(update, ctx, "poem")
     async def cmd_truth(self, update, ctx): await self._fun(update, ctx, "truth")
     async def cmd_dare(self, update, ctx): await self._fun(update, ctx, "dare")
