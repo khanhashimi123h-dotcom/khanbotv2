@@ -6,7 +6,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from telegram import ChatPermissions, InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters
+from telegram import ChatPermissions, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters
 from telegram.error import TelegramError
 
 from .gateway import BotPerms, Gateway, GatewayError
@@ -32,7 +32,12 @@ def to_markup(rows: Optional[list]):
         return "HELP"
 
     def button(b):
-        kwargs = {"url": b["url"]} if "url" in b else {"callback_data": b["data"]}
+        if "url" in b:
+            kwargs = {"url": b["url"]}
+        elif "copy_text" in b:
+            kwargs = {"copy_text": CopyTextButton(str(b["copy_text"])[:256])}
+        else:
+            kwargs = {"callback_data": b["data"]}
         raw_text = b["text"]
         label, emoji_kwargs = icon_for_button(raw_text, category(raw_text))
         custom = b.get("icon_custom_emoji_id", "")

@@ -3,7 +3,7 @@
 The bot-owner Premium subscription is required by the Telegram Bot API.
 Configure category IDs with Railway Variables. The public documented example
 ID is used as an initial preview until the owner supplies their own IDs.
-User-authored HTML/entities are intentionally not transformed.
+User-authored messages support **bold** markers and safe premium-emoji replacement.
 """
 from __future__ import annotations
 
@@ -93,15 +93,39 @@ def custom_id(category: str = "GENERAL") -> str | None:
     return value if value.isdecimal() and int(value) > 0 else None
 
 
-def decorated_message(text: str, *, category: str | None = None, parse_mode=None, entities=None):
-    """Return (text, kwargs) for plain bot replies.
+def _premium_segment(raw: str) -> tuple[str, bool]:
+    """Escape message text and replace selected custom emoji without touching HTML."""
+    if not enabled() or not _MATCH_IDS:
+        return escape(raw), False
+    keys = sorted(_MATCH_IDS, key=len, reverse=True)
+    pattern = re.compile("|".join(re.escape(k) + "\\ufe0f?" for k in keys))
+    out, pos, changed = [], 0, False
+    for match in pattern.finditer(raw):
+        eid, alt = _MATCH_IDS[match.group().replace("\ufe0f", "")]
+        out.append(escape(raw[pos:match.start()]))
+        out.append(f'<tg-emoji emoji-id="{eid}">{escape(alt)}</tg-emoji>')
+        pos = match.end()
+        changed = True
+    out.append(escape(raw[pos:]))
+    return "".join(out), changed
 
-    Existing formatted replies keep their original parse mode/entities; escaping
-    them here would break content authored intentionally with HTML/Markdown.
-    """
+
+def decorated_message(text: str, *, category: str | None = None, parse_mode=None, entities=None):
+    """Apply safe **bold** markers and selected Premium emoji to owner-authored text."""
     raw = str(text or "")
     if not raw or parse_mode is not None or entities is not None:
         return raw, {}
+    bold = list(re.finditer(r"\*\*(.+?)\*\*", raw, re.S))
+    if bold:
+        out, pos, changed = [], 0, True
+        for match in bold:
+            plain, _ = _premium_segment(raw[pos:match.start()])
+            strong, _ = _premium_segment(match.group(1))
+            out.extend((plain, "<b>", strong, "</b>"))
+            pos = match.end()
+        tail, _ = _premium_segment(raw[pos:])
+        out.append(tail)
+        return "".join(out), {"parse_mode": "HTML"}
     converted, changed = replace_emoji_html(raw)
     return (converted, {"parse_mode": "HTML"}) if changed else (raw, {})
 

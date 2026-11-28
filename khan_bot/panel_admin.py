@@ -28,17 +28,13 @@ class AdminMixin:
 
     def main_screen(self, level: str) -> Reply:
         groups = self.store.list_groups(active_only=True)
-        rules = self.store.list_rules()
-        kb = [[B("📝 پیام‌ها", "p:msgs"), B("🛠 فرمان‌ساز", "p:cmds")],
-              [B("🧩 قانون‌ساز", "p:rules"), B("🔘 دکمه‌ها و منوها", "p:btns")],
-              [B("👥 گروه‌ها", "p:grp"), B("⚙️ قابلیت‌ها", "p:feat")]]
-        last = [B("🕘 تاریخچهٔ تغییرات", "p:hist")]
+        kb = [[B("🧰 استودیوی ساخت پیام", "p:studio")],
+              [B("👥 گروه‌ها", "p:grp"), B("🕘 تاریخچه", "p:hist")]]
         if level == "owner":
-            last.insert(0, B("🛡 مدیران و دسترسی‌ها", "p:mgrs"))
-        kb.append(last)
+            kb.insert(1, [B("🛡 مدیران و دسترسی‌ها", "p:mgrs")])
         kb.append([B("✖️ بستن", "p:close")])
         who = "صاحب ربات" if level == "owner" else "مدیر ربات"
-        return Reply(f"👑 پنل مدیریت — {who}\n{len(groups)} گروه فعال • {len(rules)} قانون\nیکی از بخش‌ها را انتخاب کنید:", kb)
+        return Reply(f"👑 پنل مدیریت — {who}\n📊 {len(groups)} گروه فعال\nپیام‌ها، دکمه‌ها و متن‌های گروه را بدون کدنویسی تنظیم کنید:", kb)
 
     async def c_main(self, ctx: PCtx) -> Reply:
         ctx.st.pop("await", None)

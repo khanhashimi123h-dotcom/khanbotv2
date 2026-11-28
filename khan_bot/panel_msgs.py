@@ -21,6 +21,19 @@ def _arg(scope: str) -> str:
 
 
 class MsgMixin:
+    # ------------------------------------------------------------ استودیوی ساخت
+    async def c_studio(self, ctx: PCtx) -> Reply:
+        return Reply("🧰 استودیوی ساخت\nپیام خوش‌آمد، راهنما و متن‌های دیگر را ویرایش کنید؛ متن تازه بسازید، دکمه اضافه کنید و پیش‌نمایش بگیرید.\n\nقالب‌بندی: برای بولد کردن یک بخش، آن را بین دو جفت ستاره بگذارید؛ نمونه: **متن مهم**. ایموجی‌های پک فعال، در صورت پشتیبانی تلگرام، خودکار پرمیوم می‌شوند.",
+                     [[B("✍️ پیام‌های موجود", "p:msgs"), B("➕ ساخت پیام تازه", "p:mnew")],
+                      [B("🔘 ساخت و ویرایش دکمه‌ها", "p:btns")],
+                      [B("🅱️ راهنمای قالب‌بندی", "p:mguide")],
+                      [B("⬅️ پنل", "p:main")]])
+
+    async def c_mguide(self, ctx: PCtx) -> Reply:
+        return Reply("🅱️ قالب‌بندی پیام\nبرای برجسته‌کردن یک واژه یا جمله، دور آن **دو ستاره** بگذارید.\nنمونه: خوش آمدید **{نام}**!\n\n➕ «افزودن متن» متن تازه را به انتهای متن فعلی می‌چسباند.\n✨ ایموجی‌های معمولی که در پک فعال باشند، هنگام ارسال به ایموجی پرمیوم تبدیل می‌شوند. برای دیدن نتیجه از «پیش‌نمایش» استفاده کنید.",
+                     [[B("✍️ پیام‌ها", "p:msgs"), B("🔘 دکمه‌ها", "p:btns")],
+                      [B("⬅️ استودیو", "p:studio")]])
+
     # ------------------------------------------------------------ فهرست پیام‌ها
     async def c_msgs(self, ctx: PCtx) -> Reply:
         kb = [[B(f"📝 {t}", f"p:mk:{k}")] for k, t in self.store.list_message_keys()]
@@ -99,8 +112,9 @@ class MsgMixin:
             lines.append("⚠️ تغییرات هنوز ذخیره نشده‌اند و روی هیچ گروهی اثر ندارند.")
         if note:
             lines.append(note)
-        kb = [[B("✏️ متن", "p:et"), B("🖼 عکس", "p:ep")],
-              [B("🔘 دکمه‌ها", "p:eb"), B("👁 پیش‌نمایش", "p:ev")],
+        kb = [[B("✏️ بازنویسی متن", "p:et"), B("➕ افزودن متن", "p:ma")],
+              [B("🖼 عکس", "p:ep"), B("🔘 دکمه‌ها", "p:eb")],
+              [B("👁 پیش‌نمایش", "p:ev"), B("🅱️ قالب‌بندی", "p:mguide")],
               [B("💾 ذخیره", "p:ms"), B("🕘 نسخه‌ها", "p:mv")]]
         if d["scope"] != GLOBAL and d["src"] == "group":
             kb.append([B("↩️ بازگشت به تنظیم سراسری", "p:mrv")])
@@ -130,6 +144,25 @@ class MsgMixin:
         if len(text) > 3800:
             return Reply("متن خیلی بلند است (حداکثر ۳۸۰۰ حرف). کوتاه‌تر بفرستید:", [[B("⬅️ برگشت", "p:med")]])
         d["text"], d["dirty"] = text, True
+        ctx.st.pop("await", None)
+        return self.editor_screen(ctx)
+
+    async def c_ma(self, ctx: PCtx) -> Reply:
+        self._draft(ctx)
+        ctx.st["await"] = "m_append"
+        return Reply("متنی را که می‌خواهید به انتهای پیام افزوده شود بفرستید:",
+                     [[B("⬅️ برگشت", "p:med"), B("✖️ لغو", "p:mx")]])
+
+    async def i_m_append(self, ctx, text, photo, fwd):
+        d = self._draft(ctx)
+        addition = (text or "").strip()
+        if not addition:
+            return Reply("لطفاً متن افزوده را بنویسید:", [[B("⬅️ برگشت", "p:med")]])
+        combined = (d["text"].rstrip() + "\n" + addition).strip() if d["text"].strip() else addition
+        if len(combined) > 3800:
+            return Reply("پس از افزودن، متن از ۳۸۰۰ حرف بیشتر می‌شود. متن کوتاه‌تری بفرستید:",
+                         [[B("⬅️ برگشت", "p:med")]])
+        d["text"], d["dirty"] = combined, True
         ctx.st.pop("await", None)
         return self.editor_screen(ctx)
 

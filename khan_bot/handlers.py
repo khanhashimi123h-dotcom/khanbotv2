@@ -111,7 +111,12 @@ class Handlers:
 
     async def send_reply(self, chat_id: int, reply: Reply):
         if reply.text:
-            await self.gw.send_message(chat_id, format_message(reply.text), buttons=reply.kb or None)
+            body = format_message(reply.text)
+            if body:
+                first, sep, rest = body.partition("\\n")
+                if first and not (first.startswith("**") and first.endswith("**")):
+                    body = f"**{first}**" + (sep + rest if sep else "")
+            await self.gw.send_message(chat_id, body, buttons=reply.kb or None)
         for o in reply.outs:
             await self.gw.send_message(chat_id, o.text, photo=o.photo, buttons=o.kb)
 
@@ -228,7 +233,9 @@ class Handlers:
         if update.effective_chat.type == "private":
             if not await self.allowed_user(update):
                 return
-            await reply_ui(update.effective_message, f"آیدی عددی شما: {update.effective_user.id}")
+            user_id = str(update.effective_user.id)
+            await self.gw.send_message(update.effective_chat.id, f"🆔 آیدی عددی شما: {user_id}",
+                buttons=[[{"text": "📋 کاپی آیدی", "copy_text": user_id}]])
             return
         await self.advanced.cmd_profile(update, ctx)
 

@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from telegram import ChatPermissions, Update
+from telegram import ChatPermissions, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 
 from .config import _read_env_file
@@ -689,22 +689,27 @@ class AdvancedHandlers:
                 else replace_emoji_html(line)[0]
                 for i, line in enumerate(body.splitlines())
             )
+        copy_markup = InlineKeyboardMarkup([[
+            InlineKeyboardButton("📋 کاپی آیدی", copy_text=CopyTextButton(str(target)))
+        ]])
         try:
             photos = await ctx.bot.get_user_profile_photos(target, limit=1)
             if photos.total_count and photos.photos:
                 plain_caption = format_message(text)[:970]
                 caption = profile_html(plain_caption)
-                caption_kwargs = {"parse_mode": "HTML"}
                 await m.reply_photo(
                     photos.photos[0][0].file_id,
                     caption=caption,
-                    **caption_kwargs,
+                    parse_mode="HTML",
+                    reply_markup=copy_markup,
                 )
             else:
-                await reply_ui(m, text)
+                await m.reply_text(profile_html(format_message(text)), parse_mode="HTML",
+                                   reply_markup=copy_markup)
         except TelegramError:
             log.info("profile photo unavailable for %s", target)
-            await reply_ui(m, text)
+            await m.reply_text(profile_html(format_message(text)), parse_mode="HTML",
+                               reply_markup=copy_markup)
 
     async def cmd_lock(self, update, ctx):
         if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
