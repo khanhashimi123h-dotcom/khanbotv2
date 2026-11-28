@@ -10,6 +10,7 @@ from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, 
                           MessageHandler, InlineQueryHandler, filters)
 
 from .advanced_handlers import AdvancedHandlers
+from .media_convert import convert_reply
 from .group_features import record_activity
 from .message_style import reply_ui, format_message
 from .premium_emoji import decorated_message
@@ -356,7 +357,11 @@ class Handlers:
             # اعضای عادی همچنان برای ضداسپم بررسی و در آمار شمارش می‌شوند.
             if await self.advanced.inspect(update):
                 return
-            if norm(m.text or "") == "ربات":
+            command = norm(m.text or "")
+            if command in ("به استیکر", "به عکس"):
+                await convert_reply(m, command)
+                return
+            if command == "ربات":
                 await reply_ui(m, "اول سلام وطندارا!", do_quote=True)
                 return
             if norm(text) in ("نجوا", "whisper"):
