@@ -16,6 +16,7 @@ from .group_lists import GroupLists
 from .group_extras import GroupExtras
 from .group_bios import next_bio, TOTAL_BIOS
 from .message_style import reply_ui, format_message
+from .premium_emoji import decorated_message
 from .store import Actor, MISSING, k_enabled
 from .text import has_link, norm
 
@@ -575,7 +576,12 @@ class AdvancedHandlers:
         try:
             photos = await ctx.bot.get_user_profile_photos(target, limit=1)
             if photos.total_count and photos.photos:
-                await m.reply_photo(photos.photos[0][0].file_id, caption=format_message(text)[:1024])
+                caption, caption_kwargs = decorated_message(format_message(text)[:990])
+                await m.reply_photo(
+                    photos.photos[0][0].file_id,
+                    caption=caption,
+                    **caption_kwargs,
+                )
             else:
                 await reply_ui(m, text)
         except TelegramError:
