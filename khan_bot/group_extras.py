@@ -128,8 +128,9 @@ class GroupExtras:
     async def repeated_text(self, update, ctx):
         """Repeat replied text inside ONE compact group message, not a flood.
 
-        The count can be up to 188. Telegram text size limits mean that long
-        source messages may be repeated fewer times; we state the actual count.
+        Accept any positive count with up to 9 digits (e.g. 5, 30, 188, 500).
+        Telegram's message length limit means the actual number can be lower;
+        the reply states how many repetitions were included.
         Admins only, with a 2-minute per-chat cooldown.
         """
         chat, m, actor = update.effective_chat, update.effective_message, update.effective_user
@@ -138,13 +139,13 @@ class GroupExtras:
         if not await self.auth.is_group_staff(chat.id, actor.id):
             return
         raw = norm(m.text or "")
-        match = re.fullmatch(r"(?:اسپم|spam|/spam(?:@\w+)?)\s+(\d{1,4})", raw)
+        match = re.fullmatch(r"(?:اسپم|spam|/spam(?:@\w+)?)\s+(\d{1,9})", raw)
         if not match:
-            await reply_ui(m, "روی یک پیام متنی ریپلای کن و بنویس: اسپم ۱۸۸\nمتن در یک پیام تکرار می‌شود؛ پیام‌های انبوه جداگانه ارسال نمی‌شوند.")
+            await reply_ui(m, "روی یک پیام متنی ریپلای کن و عدد دلخواه بنویس؛ مثل: اسپم ۵ یا اسپم ۱۸۸\nتکرارها در یک پیام نمایش داده می‌شوند.")
             return
         count = int(match.group(1))
-        if not 1 <= count <= 188:
-            await reply_ui(m, "تعداد تکرار باید بین ۱ تا ۱۸۸ باشد.")
+        if count < 1:
+            await reply_ui(m, "تعداد تکرار باید یک عدد مثبت باشد.")
             return
         original = getattr(m, "reply_to_message", None)
         body = (getattr(original, "text", None) or "").strip()
