@@ -37,7 +37,7 @@ def main():
         import os
         name = os.getenv("KHAN_PREMIUM_PACK", "Easy_Theme").strip()
         from .premium_emoji import register_emoji_pack
-        for candidate in dict.fromkeys([name, "RestrictedEmoji", "AnimatedIconsEmoji", "SparklesEmoji", "CrownMojis", "RGBHearts", "ColorReactions"]):
+        for candidate in dict.fromkeys([name, "RestrictedEmoji", "AnimatedIconsEmoji", "BasicinterfaceEmoji", "tgciosicons", "tgandroidicons", "PremiumIcons", "Premium_Icon", "OneUI_Icons", "TopicIcons", "SparklesEmoji", "CrownMojis", "RGBHearts", "ColorReactions"]):
             if not candidate:
                 continue
             try:
