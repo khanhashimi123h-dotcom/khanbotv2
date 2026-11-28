@@ -402,6 +402,9 @@ class Handlers:
     async def on_callback(self, update: Update, ctx):
         q = update.callback_query
         data, u, msg = q.data or "", q.from_user, q.message
+        if data.startswith("invite:"):
+            await self.advanced.invite_callback(update, ctx)
+            return
         if data.startswith("ws:"):
             await self.advanced.extras.on_whisper_click(update, ctx)
             return
