@@ -33,6 +33,9 @@ def set_runtime_pack(ids: dict[str, str]) -> None:
 _MATCH_IDS: dict[str, tuple[str, str]] = {}
 
 def register_emoji_pack(pack):
+    if getattr(pack, "sticker_type", "") != "custom_emoji":
+        return
+    _MATCH_IDS.clear()
     for sticker in pack.stickers:
         alt = getattr(sticker, "emoji", None)
         eid = getattr(sticker, "custom_emoji_id", None)
@@ -104,10 +107,12 @@ def decorated_message(text: str, *, category: str | None = None, parse_mode=None
 
 def icon_for_button(label: str, category: str | None = None):
     """Return (label, kwargs) for PTB 22.8+ InlineKeyboardButton."""
-    eid = custom_id(category or category_for_text(label))
-    if not eid:
-        return str(label), {}
-    # Existing buttons usually have an ordinary emoji at the start. Remove it
-    # so the Premium icon is shown once, not duplicated.
-    stripped = re.sub(r"^[^\w]+", "", str(label)).strip()
-    return stripped or str(label), {"icon_custom_emoji_id": eid}
+    raw = str(label)
+    if not enabled():
+        return raw, {}
+    for key in sorted(_MATCH_IDS, key=len, reverse=True):
+        if raw.startswith(key):
+            rest = raw[len(key):].lstrip("\ufe0f").strip()
+            if rest:
+                return rest, {"icon_custom_emoji_id": _MATCH_IDS[key][0]}
+    return raw, {}
