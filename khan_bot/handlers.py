@@ -370,16 +370,13 @@ class Handlers:
                     return
                 jokes = (
                     "😂 اول سلام وطندارا",
-                    "😂 او وطندارا، چای آماده است یا هنوز جلسه روان است؟",
-                    "😄 بخندین وطندارا، اینترنت خودش به اندازه کافی مشکل دارد!",
-                    "😂 او مردم، گپ کوتاه بود ولی مجلس طولانی شد!",
-                    "😎 گزارش امروز: چای حاضر، خنده حاضر، غم رخصت!",
-                    "🤣 وطندارا، اول چای بعد مشوره!",
+                    "😂 نظافت مرا چی شده او ملت",
+                    "😄 او مردم این هم موفقیعت اصلی",
                 )
                 choices = [j for j in jokes if not previous or j != previous[1]]
                 line = random.choice(choices)
                 self.najib_last[chat.id] = (now, line)
-                await reply_ui(m, line + ("\n— عبارت مشهور" if line == jokes[0] else "\n— شوخی ساخته‌شده برای ربات"))
+                await reply_ui(m, line)
                 return
             # تنها فرمان ادمین واقعی اجرا می‌شود، بدون هیچ پاسخ به عضو عادی.
             if not await self.allowed_user(update):
