@@ -89,6 +89,8 @@ async def reply_ui(message, text: str, **kwargs):
         if body and clean_kwargs.get('parse_mode') is None and clean_kwargs.get('entities') is None:
             return await message.reply_text(bold_ui(body), **{**clean_kwargs, 'parse_mode': 'HTML'})
         return await message.reply_text(body, **clean_kwargs)
+    prefix = decorated.split("</tg-emoji> ", 1)[0] + "</tg-emoji> "
+    decorated = prefix + bold_ui(body)
     try:
         return await message.reply_text(decorated, **{**clean_kwargs, **premium_kwargs})
     except Exception as error:
