@@ -7,6 +7,7 @@ This is not Telegram end-to-end encryption; the bot processes the contents.
 from __future__ import annotations
 
 import asyncio
+from html import escape
 import logging
 import re
 import secrets
@@ -230,6 +231,20 @@ class GroupExtras:
             InlineKeyboardButton(reply, switch_inline_query_current_chat=f"reply:{token} ", **reply_icon),
         ]])
 
+    def whisper_notice(self, sender_id: int, recipient_id: int, actor, *, opened: bool) -> str:
+        def mention(user_id: int) -> str:
+            name = getattr(actor, "full_name", "") if actor.id == user_id else ""
+            if not name:
+                profile = self.store.db.one(
+                    "SELECT name FROM member_profiles WHERE user_id=? AND name<>'' "
+                    "ORDER BY last_seen DESC LIMIT 1", (user_id,),
+                )
+                name = profile["name"] if profile else f"کاربر {user_id}"
+            return f'<a href="tg://user?id={user_id}">{escape(name)}</a>'
+
+        status = "✓✓ توسط گیرنده باز شد" if opened else "○ هنوز باز نشده"
+        return f"🤫 {mention(recipient_id)}، شما یک نجوا از طرف {mention(sender_id)} دارید.\n\n{status}"
+
     def save_whisper(self, sender_id: int, recipient_id: int, body: str) -> str:
         token = secrets.token_urlsafe(12)
         now = int(time.time())
@@ -276,7 +291,8 @@ class GroupExtras:
             title="🤫 ارسال نجوا — متن مخفی",
             description="فقط فرستنده و گیرنده می‌توانند با دکمه متن را ببینند.",
             input_message_content=InputTextMessageContent(
-                "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود.\n\n○ هنوز باز نشده"
+                self.whisper_notice(q.from_user.id, recipient, q.from_user, opened=False),
+                parse_mode="HTML",
             ),
             reply_markup=self.whisper_keyboard(token),
         )
@@ -308,7 +324,8 @@ class GroupExtras:
         if q.from_user.id == row["recipient_id"]:
             try:
                 await q.edit_message_text(
-                    "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود.\n\n✓✓ توسط گیرنده باز شد",
+                    self.whisper_notice(row["sender_id"], row["recipient_id"], q.from_user, opened=True),
+                    parse_mode="HTML",
                     reply_markup=self.whisper_keyboard(token),
                 )
             except TelegramError as exc:
