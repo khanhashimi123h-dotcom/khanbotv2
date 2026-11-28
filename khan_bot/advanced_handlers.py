@@ -15,7 +15,7 @@ from .group_features import GroupFun, SpamGuard, activity_stats, activity_top, a
 from .group_lists import GroupLists
 from .group_extras import GroupExtras
 from .group_bios import next_bio, TOTAL_BIOS
-from .message_style import reply_ui, format_message
+from .message_style import reply_ui, format_message, bold_ui
 from .premium_emoji import decorated_message
 from .store import Actor, MISSING, k_enabled
 from .text import has_link, norm
@@ -558,7 +558,27 @@ class AdvancedHandlers:
         username = "@" + user.username if user.username else "ندارد"
         honorary = self.store.db.one(
             "SELECT title FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
-        honorary_title = f"\n🎖️ نقش داخل ربات: {honorary['title']}" if honorary else ""
+        try:
+            status = (await ctx.bot.get_chat_member(chat.id, target)).status
+        except TelegramError:
+            status = None
+        special = self.store.db.one(
+            "SELECT 1 FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
+        if status in ("creator", "owner"):
+            rank = "👑 مالک اصلی"
+        elif self.lists.is_deputy(chat.id, target):
+            rank = "🔰 معاون"
+        elif honorary:
+            rank = "🏵️ مالک افتخاری"
+        elif status == "administrator":
+            rank = "🛡️ مدیر"
+        elif special:
+            rank = "⭐ ویژه"
+        elif status == "member" or status == "restricted":
+            rank = "👤 عضو عادی"
+        else:
+            rank = "نامشخص"
+        honorary_title = f"\nمقام: {rank}"
         text = (
             f"👤 پروفایل عضو گروه\n"
             f"نام: {name[:80]}\nنام کاربری: {username}\n"
@@ -573,7 +593,8 @@ class AdvancedHandlers:
         try:
             photos = await ctx.bot.get_user_profile_photos(target, limit=1)
             if photos.total_count and photos.photos:
-                caption, caption_kwargs = decorated_message(format_message(text)[:990])
+                caption = bold_ui(format_message(text)[:990])
+                caption_kwargs = {"parse_mode": "HTML"}
                 await m.reply_photo(
                     photos.photos[0][0].file_id,
                     caption=caption,
