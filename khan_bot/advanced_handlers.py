@@ -204,6 +204,18 @@ class AdvancedHandlers:
         if mentions:
             username = mentions[0][1:].lower()
             chat_id = message.chat_id
+            for source in (message, replied):
+                if source:
+                    for entity in (source.entities or source.caption_entities or ()):
+                        user = getattr(entity, "user", None)
+                        if user and (user.username or "").lower() == username:
+                            return user.id
+            try:
+                for admin in await ctx.bot.get_chat_administrators(chat_id):
+                    if (admin.user.username or "").lower() == username:
+                        return admin.user.id
+            except TelegramError:
+                pass
             rows = self.store.db.all(
                 "SELECT user_id FROM member_profiles WHERE chat_id=? AND lower(ltrim(username,'@'))=?",
                 (chat_id, username))
