@@ -32,8 +32,21 @@ def main():
     load_plugins(cfg.plugins_dir)
     store = Store(DB(cfg.db_path), cfg.tz_offset_minutes)
     store.seed_defaults()
+    async def load_default_emoji_pack(application):
+        from .premium_pack import build_ids, save_pack
+        import os
+        name = os.getenv("KHAN_PREMIUM_PACK", "Easy_Theme").strip()
+        if not name:
+            return
+        try:
+            pack = await application.bot.get_sticker_set(name)
+            save_pack(store.db, name, build_ids(pack))
+            logging.getLogger("khan_bot").info("Custom emoji pack loaded: %s", name)
+        except Exception as exc:
+            logging.getLogger("khan_bot").warning("Custom emoji pack unavailable: %s", type(exc).__name__)
+
     app = (
-        Application.builder().token(cfg.token)
+        Application.builder().token(cfg.token).post_init(load_default_emoji_pack)
         .connect_timeout(30.0).read_timeout(60.0)
         .write_timeout(30.0).pool_timeout(30.0)
         .get_updates_connect_timeout(30.0)
