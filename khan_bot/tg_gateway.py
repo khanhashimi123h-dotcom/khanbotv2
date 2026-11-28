@@ -10,6 +10,7 @@ from telegram import ChatPermissions, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
 
 from .gateway import BotPerms, Gateway, GatewayError
+from .premium_emoji import decorated_message, icon_for_button
 
 
 def to_markup(rows: Optional[list]):
@@ -32,11 +33,12 @@ def to_markup(rows: Optional[list]):
 
     def button(b):
         kwargs = {"url": b["url"]} if "url" in b else {"callback_data": b["data"]}
-        custom = b.get("icon_custom_emoji_id", "") or os.getenv(
-            "KHAN_PREMIUM_EMOJI_" + category(b.get("text", "")) + "_ID", "")
-        if str(custom).strip().isdigit():
-            kwargs["api_kwargs"] = {"icon_custom_emoji_id": str(custom).strip()}
-        return InlineKeyboardButton(b["text"], **kwargs)
+        raw_text = b["text"]
+        label, emoji_kwargs = icon_for_button(raw_text, category(raw_text))
+        custom = b.get("icon_custom_emoji_id", "")
+        if str(custom).strip().isdecimal():
+            emoji_kwargs["icon_custom_emoji_id"] = str(custom).strip()
+        return InlineKeyboardButton(label, **kwargs, **emoji_kwargs)
 
     return InlineKeyboardMarkup([[button(b) for b in row] for row in rows])
 
@@ -71,16 +73,33 @@ class TelegramGateway(Gateway):
     async def send_message(self, chat_id, text, *, photo=None, buttons=None, reply_to=None):
         markup = to_markup(buttons)
         rp = ReplyParameters(reply_to, allow_sending_without_reply=True) if reply_to else None
-        text = (text or "")[:4096]
+        text = (text or "")[:4000]
+        out, premium_kwargs = decorated_message(text)
         try:
-            if photo:
-                if len(text) <= 1024:
-                    m = await self.bot.send_photo(chat_id, photo, caption=text or None, reply_markup=markup, reply_parameters=rp)
+            try:
+                if photo:
+                    if len(text) <= 1000:
+                        m = await self.bot.send_photo(chat_id, photo, caption=out or None,
+                            reply_markup=markup, reply_parameters=rp, **premium_kwargs)
+                    else:
+                        await self.bot.send_photo(chat_id, photo, reply_parameters=rp)
+                        m = await self.bot.send_message(chat_id, out, reply_markup=markup, **premium_kwargs)
                 else:
-                    await self.bot.send_photo(chat_id, photo, reply_parameters=rp)
-                    m = await self.bot.send_message(chat_id, text, reply_markup=markup)
-            else:
-                m = await self.bot.send_message(chat_id, text, reply_markup=markup, reply_parameters=rp)
+                    m = await self.bot.send_message(chat_id, out, reply_markup=markup,
+                        reply_parameters=rp, **premium_kwargs)
+            except TelegramError as e:
+                reason = str(e).lower()
+                if premium_kwargs and any(k in reason for k in ("emoji", "can't parse entities", "entity")):
+                    if photo and len(text) <= 1000:
+                        m = await self.bot.send_photo(chat_id, photo, caption=text or None,
+                            reply_markup=markup, reply_parameters=rp)
+                    elif photo:
+                        m = await self.bot.send_message(chat_id, text, reply_markup=markup)
+                    else:
+                        m = await self.bot.send_message(chat_id, text, reply_markup=markup,
+                            reply_parameters=rp)
+                else:
+                    raise
             return m.message_id
         except TelegramError as e:
             raise GatewayError(friendly(e)) from e
