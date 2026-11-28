@@ -16,6 +16,18 @@ from html import escape
 DEFAULT_EMOJI_ID = "5368324170671202286"
 FALLBACK = "👍"
 CATEGORIES = ("GENERAL", "SECURITY", "ROLES", "FUN", "STATS", "HELP", "WHISPER")
+# Custom emoji IDs loaded from one owner-selected Telegram emoji pack.
+# These override individual Railway variables until the pack is disabled.
+_RUNTIME_PACK_IDS: dict[str, str] = {}
+
+
+def set_runtime_pack(ids: dict[str, str]) -> None:
+    global _RUNTIME_PACK_IDS
+    _RUNTIME_PACK_IDS = {
+        name: str(ids[name]) for name in CATEGORIES
+        if str(ids.get(name, "")).isdecimal() and int(ids[name]) > 0
+    }
+
 
 
 def enabled() -> bool:
@@ -45,7 +57,7 @@ def custom_id(category: str = "GENERAL") -> str | None:
     category = str(category or "GENERAL").upper()
     if category not in CATEGORIES:
         category = "GENERAL"
-    value = os.getenv(f"KHAN_PREMIUM_EMOJI_{category}_ID", "").strip()
+    value = _RUNTIME_PACK_IDS.get(category) or os.getenv(f"KHAN_PREMIUM_EMOJI_{category}_ID", "").strip()
     if not value:
         value = os.getenv("KHAN_PREMIUM_EMOJI_GENERAL_ID", "").strip() or DEFAULT_EMOJI_ID
     return value if value.isdecimal() and int(value) > 0 else None
