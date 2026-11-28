@@ -250,8 +250,11 @@ class AdvancedHandlers:
             if actor.status not in ("administrator", "creator", "owner"):
                 await reply_ui(m, "⛔ فقط مدیران مجاز گروه می‌توانند ترفیع بدهند.")
                 return
-            if not (creator or deputy or getattr(actor, "can_promote_members", False)):
-                await reply_ui(m, "⛔ اجازه ترفیع نداری؛ باید مالک، معاون یا مدیر دارای مجوز Add New Admins باشی.")
+            honorary_actor = actor.status == "administrator" and self.store.db.one(
+                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
+            if not (creator or deputy or honorary_actor):
+                return
+            if not creator and not getattr(actor, "can_promote_members", False):
                 return
             bot_me = await ctx.bot.get_me()
             bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
@@ -306,10 +309,11 @@ class AdvancedHandlers:
             actor = await ctx.bot.get_chat_member(chat.id, caller.id)
             is_creator = actor.status in ("creator", "owner")
             is_deputy = actor.status == "administrator" and self.lists.is_deputy(chat.id, caller.id)
-            if not (is_creator or is_deputy or (
-                actor.status == "administrator" and getattr(actor, "can_promote_members", False)
-            )):
-                await reply_ui(m, "⛔ فقط مالک اصلی، معاون یا مدیر دارای مجوز Add New Admins می‌تواند عزل کند.")
+            honorary_actor = actor.status == "administrator" and self.store.db.one(
+                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
+            if not (is_creator or is_deputy or honorary_actor):
+                return
+            if not is_creator and not getattr(actor, "can_promote_members", False):
                 return
 
             bot_me = await ctx.bot.get_me()
@@ -420,7 +424,6 @@ class AdvancedHandlers:
         try:
             creator, _ = await self._role_permission(update, ctx)
             if not creator:
-                await reply_ui(m, "⛔ فقط مالک اصلی تلگرام می‌تواند معاون را برکنار کند.")
                 return
             existing = self.lists.deputy_id(chat.id)
             if existing is None:
@@ -443,7 +446,6 @@ class AdvancedHandlers:
         try:
             creator, deputy = await self._role_permission(update, ctx)
             if not (creator or deputy):
-                await reply_ui(m, "⛔ فقط مالک اصلی یا معاون می‌توانند عنوان مالک افتخاری را بردارند.")
                 return
             target = await self._target_id(m, ctx)
             if not target:
