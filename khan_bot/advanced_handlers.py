@@ -599,8 +599,7 @@ class AdvancedHandlers:
             if photos.total_count and photos.photos:
                 plain_caption = format_message(text)[:970]
                 decorated, premium_kwargs = decorated_message(plain_caption)
-                prefix = decorated.split("</tg-emoji> ", 1)[0] + "</tg-emoji> " if premium_kwargs else ""
-                caption = prefix + bold_ui(plain_caption)
+                caption = decorated if premium_kwargs else bold_ui(plain_caption)
                 caption_kwargs = {"parse_mode": "HTML"}
                 await m.reply_photo(
                     photos.photos[0][0].file_id,
