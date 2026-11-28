@@ -18,6 +18,7 @@ from telegram import InlineQueryResultArticle, InputTextMessageContent
 from telegram.error import TelegramError
 
 from .message_style import reply_ui
+from .premium_emoji import icon_for_button
 from .text import norm
 
 log = logging.getLogger("khan_bot.group_extras")
@@ -204,7 +205,11 @@ class GroupExtras:
                               "اول از BotFather گزینه /setinline را برای ربات فعال کن.")
             return
         button = InlineKeyboardMarkup([[
-            InlineKeyboardButton("✍️ نوشتن نجوا", switch_inline_query_current_chat=f"{target.id} ")
+            InlineKeyboardButton(
+                *icon_for_button("✍️ نوشتن نجوا", "WHISPER")[:1],
+                switch_inline_query_current_chat=f"{target.id} ",
+                **icon_for_button("✍️ نوشتن نجوا", "WHISPER")[1],
+            )
         ]])
         await reply_ui(m,
             "🤫 راهنمای نجوا\n"
@@ -253,7 +258,11 @@ class GroupExtras:
                 "🤫 نجوا\nمتن این پیام برای اعضای دیگر گروه نمایش داده نمی‌شود."
             ),
             reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🔐 خواندن نجوا", callback_data=f"ws:{token}")
+                InlineKeyboardButton(
+                    *icon_for_button("🔐 خواندن نجوا", "WHISPER")[:1],
+                    callback_data=f"ws:{token}",
+                    **icon_for_button("🔐 خواندن نجوا", "WHISPER")[1],
+                )
             ]]),
         )
         await q.answer([article], cache_time=0, is_personal=True)
