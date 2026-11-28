@@ -613,19 +613,19 @@ class AdvancedHandlers:
             await reply_ui(m, "❌ رفع سکوت انجام نشد؛ مجوزهای گروه را بررسی کن.")
 
     async def cmd_profile(self, update, ctx):
-        """نمایش فعالیت عمومی داخل همان گروه؛ فقط مدیر گروه و فقط آمار ثبت شده."""
-        if not await self._admin(update):
+        """Members can view their own card. Staff can also look up other members."""
+        if not self.active_group(update):
             return
         m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
         try:
             caller_member = await ctx.bot.get_chat_member(chat.id, caller.id)
         except TelegramError:
-            await reply_ui(m, "❌ نتوانستم مدیر بودن شما را بررسی کنم؛ اتصال تلگرام را چک کن.")
-            return
-        if caller_member.status not in ("creator", "owner", "administrator"):
-            await reply_ui(m, "⛔ نمایش گزارش «ایدی» مخصوص مدیران همین گروه است.")
+            await reply_ui(m, "❌ نتوانستم عضویت شما را بررسی کنم؛ دوباره امتحان کن.")
             return
         target = await self._target_id(m, ctx) or caller.id
+        if target != caller.id and caller_member.status not in ("creator", "owner", "administrator"):
+            await reply_ui(m, "برای دیدن کارت خودت، بدون ریپلای «ایدی» بنویس.")
+            return
         replied = getattr(m, "reply_to_message", None)
         user = getattr(replied, "from_user", None) if replied and replied.from_user and replied.from_user.id == target else None
         if user is None:
@@ -636,6 +636,8 @@ class AdvancedHandlers:
                 return
         d = activity_details(self.store, chat.id, target)
         name = user.full_name or d['name'] or str(target)
+        nickname = self.store.db.one(
+            "SELECT nickname FROM member_nicknames WHERE chat_id=? AND user_id=?", (chat.id, target))
         username = "@" + user.username if user.username else "ندارد"
         honorary = self.store.db.one(
             "SELECT title FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
@@ -662,6 +664,7 @@ class AdvancedHandlers:
         text = (
             f"💎 پروفایل عضو گروه\n\n"
             f"👤 نام: {name[:80]}\n"
+            f"🏷 لقب: {nickname['nickname'] if nickname else 'تعیین نشده'}\n"
             f"🔗 نام کاربری: {username}\n"
             f"🆔 آیدی عددی: {target}\n"
             f"👑 مقام: {rank}\n\n"

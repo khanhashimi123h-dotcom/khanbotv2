@@ -9,7 +9,8 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, CommandHandler, ContextTypes,
                           MessageHandler, InlineQueryHandler, filters)
 
-from .advanced_handlers import AdvancedHandlers
+from .advanced_handlers import AdvancedHandlers, parse_group_text
+from .member_shortcuts import handle_member_command
 from .media_convert import convert_reply
 from .group_features import record_activity
 from .message_style import reply_ui, format_message
@@ -225,6 +226,8 @@ class Handlers:
 
     async def cmd_id(self, update: Update, ctx):
         if update.effective_chat.type == "private":
+            if not await self.allowed_user(update):
+                return
             await reply_ui(update.effective_message, f"آیدی عددی شما: {update.effective_user.id}")
             return
         await self.advanced.cmd_profile(update, ctx)
@@ -372,6 +375,16 @@ class Handlers:
             if norm(text) in ("نجوا", "whisper"):
                 await self.advanced.extras.whisper_help(update, ctx)
                 return
+            if command in ("ایدی", "آیدی", "id", "profile", "پروفایل", "آیدی عددی"):
+                await self.advanced.cmd_profile(update, ctx)
+                return
+            if command and not command.startswith("/"):
+                def reserved(name):
+                    return (parse_group_text(name)[0] or parse_basic_text(name)[0]
+                            or parse_pack_command(name) is not None
+                            or name in ("ربات", "نجوا", "whisper", "به عکس", "به استیکر"))
+                if await handle_member_command(self.store, m, chat.id, u.id, command, reserved):
+                    return
             # تنها فرمان ادمین واقعی اجرا می‌شود، بدون هیچ پاسخ به عضو عادی.
             if not await self.allowed_user(update):
                 return
@@ -492,12 +505,14 @@ class Handlers:
     # ---------------------------------------------------------------- ثبت
     def register(self, app: Application):
         for name in BASIC_COMMANDS:
-            app.add_handler(CommandHandler(name, self.admin_command(getattr(self, "cmd_" + name))))
+            handler = getattr(self, "cmd_" + name)
+            app.add_handler(CommandHandler(name, handler if name == "id" else self.admin_command(handler)))
         for name in ADVANCED_COMMANDS:
             handler = getattr(self.advanced, "cmd_" + name)
             app.add_handler(CommandHandler(name, handler if name == "answer" else self.admin_command(handler)))
         for alias, target in EXTRA_SLASH_ALIASES.items():
-            app.add_handler(CommandHandler(alias, self.admin_command(getattr(self.advanced, "cmd_" + target))))
+            handler = getattr(self.advanced, "cmd_" + target)
+            app.add_handler(CommandHandler(alias, handler if target == "profile" else self.admin_command(handler)))
         # group=-1 باعث می‌شود فرمان‌هایی که در گروه اجرا می‌شوند نیز در آمار حساب شوند.
         app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,
                                        self.on_activity), group=-1)
