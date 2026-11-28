@@ -5,6 +5,8 @@ remain outside this formatter so their content is not silently altered.
 """
 from __future__ import annotations
 
+from html import escape
+
 from .premium_emoji import decorated_message
 
 MAX_REPLY_CHARS = 4000
@@ -63,6 +65,19 @@ def format_message(text: str, *, topic: str | None = None) -> str:
 
 
 
+def bold_ui(body: str) -> str:
+    lines = []
+    for i, line in enumerate(body.splitlines()):
+        if i == 0 and len(line) <= 100:
+            lines.append("<b>" + escape(line) + "</b>")
+        elif ":" in line and 0 < len(line.split(":", 1)[0]) <= 45:
+            label, value = line.split(":", 1)
+            lines.append("<b>" + escape(label + ":") + "</b>" + escape(value))
+        else:
+            lines.append(escape(line))
+    return "\n".join(lines)
+
+
 async def reply_ui(message, text: str, **kwargs):
     """Consistent clean replies, with an optional real Telegram Custom Emoji."""
     body = format_message(text)
@@ -71,6 +86,8 @@ async def reply_ui(message, text: str, **kwargs):
         body, parse_mode=clean_kwargs.get("parse_mode"), entities=clean_kwargs.get("entities")
     )
     if not premium_kwargs:
+        if body and clean_kwargs.get('parse_mode') is None and clean_kwargs.get('entities') is None:
+            return await message.reply_text(bold_ui(body), **{**clean_kwargs, 'parse_mode': 'HTML'})
         return await message.reply_text(body, **clean_kwargs)
     try:
         return await message.reply_text(decorated, **{**clean_kwargs, **premium_kwargs})
