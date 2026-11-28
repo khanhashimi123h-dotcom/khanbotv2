@@ -169,8 +169,7 @@ class GroupLists:
         is_creator = actor.status in ("creator", "owner")
         is_deputy = actor.status == "administrator" and self.is_deputy(
             update.effective_chat.id, update.effective_user.id)
-        if not (is_creator or is_deputy):
-            await reply_ui(update.effective_message, "⛔ فقط مالک اصلی و معاون می‌توانند فهرست ویژه را تغییر دهند.")
+        if actor.status not in ("creator", "owner", "administrator"):
             return
         reply = getattr(update.effective_message, "reply_to_message", None)
         target = getattr(getattr(reply, "from_user", None), "id", None)
