@@ -87,7 +87,7 @@ class AdminMixin:
         import unicodedata
         has_symbol = any(unicodedata.category(ch) in ("So", "Sk") for ch in value)
         valid_chars = (not any(ch.isspace() or ch.isalpha() for ch in value)
-                       and (not any(ch.isdigit() for ch in value) or "\\u20e3" in value))
+                       and (not any(ch.isdigit() for ch in value) or "\u20e3" in value))
         if key not in self._PROFILE_EMOJIS:
             raise PanelError("مرحلهٔ تغییر ایموجی منقضی شده است؛ دوباره از پنل شروع کن.")
         if not value or len(value) > 16 or not has_symbol or not valid_chars:
