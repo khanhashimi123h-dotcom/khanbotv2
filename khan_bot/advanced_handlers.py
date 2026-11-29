@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+from html import escape
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -11,7 +12,9 @@ from telegram import ChatPermissions, CopyTextButton, InlineKeyboardButton, Inli
 from telegram.error import TelegramError
 
 from .config import _read_env_file
-from .group_features import GroupFun, SpamGuard, activity_stats, activity_top, activity_details
+from .group_features import (GroupFun, SpamGuard, activity_stats, activity_top, activity_details,
+                             group_activity_total, group_activity_user_stats, group_activity_kinds,
+                             activity_top_adds, activity_rank)
 from .group_lists import GroupLists
 from .group_extras import GroupExtras
 from .group_bios import next_bio, TOTAL_BIOS
@@ -95,6 +98,28 @@ def parse_group_text(text: str):
         if value.startswith(alias + " "):
             return action, value[len(alias):].strip().split(), alias
     return None, [], None
+
+
+def gregorian_to_jalali(gy: int, gm: int, gd: int) -> tuple[int, int, int]:
+    """Convert a Gregorian date to the Solar Hijri calendar without extra packages."""
+    month_days = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    gy0, gm0, gd0 = gy - 1600, gm - 1, gd - 1
+    days = 365 * gy0 + (gy0 + 3) // 4 - (gy0 + 99) // 100 + (gy0 + 399) // 400
+    days += sum(month_days[:gm0]) + gd0
+    if gm0 > 1 and (gy % 4 == 0 and (gy % 100 != 0 or gy % 400 == 0)):
+        days += 1
+    days -= 79
+    cycles, days = divmod(days, 12053)
+    jy = 979 + 33 * cycles + 4 * (days // 1461)
+    days %= 1461
+    if days >= 366:
+        jy += (days - 1) // 365
+        days = (days - 1) % 365
+    if days < 186:
+        jm, jd = 1 + days // 31, 1 + days % 31
+    else:
+        jm, jd = 7 + (days - 186) // 30, 1 + (days - 186) % 30
+    return jy, jm, jd
 
 
 class AdvancedHandlers:
@@ -636,6 +661,9 @@ class AdvancedHandlers:
                 await reply_ui(m, "❌ اطلاعات این آیدی در گروه پیدا نشد. بهتر است روی پیام عضو ریپلای کنی و «ایدی» بنویسی.")
                 return
         d = activity_details(self.store, chat.id, target)
+        add_today, add_total = group_activity_user_stats(self.store, chat.id, target, "add")
+        member_rank = activity_rank(self.store, chat.id, target)
+        rank_text = f"#{member_rank}" if member_rank else "—"
         name = user.full_name or d['name'] or str(target)
         nickname = self.store.db.one(
             "SELECT nickname FROM member_nicknames WHERE chat_id=? AND user_id=?", (chat.id, target))
@@ -663,32 +691,32 @@ class AdvancedHandlers:
         else:
             rank = "نامشخص"
         text = (
-            f"💎 پروفایل عضو گروه\n\n"
-            f"👤 نام: {name[:80]}\n"
-            f"🏷 لقب: {nickname['nickname'] if nickname else 'تعیین نشده'}\n"
-            f"🔗 نام کاربری: {username}\n"
-            f"🆔 آیدی عددی: {target}\n"
-            f"👑 مقام: {rank}\n\n"
-            f"📊 گزارش فعالیت\n"
-            f"💬 امروز: {d['today']} پیام\n"
-            f"📅 دیروز: {d['yesterday']} پیام\n"
-            f"📈 ۷ روز اخیر: {d['week']} پیام\n"
-            f"🗓️ ۳۰ روز اخیر: {d['month']} پیام\n"
-            f"🔥 مجموع پیام‌ها: {d['total']}\n"
-            f"⚡ روزهای فعال: {d['active_days']}\n\n"
-            f"🎮 سرگرمی و افتخارات\n"
-            f"⭐ امتیاز: {d['points']}\n"
-            f"🏆 سطح: {1 + max(0, d['points']) // 5}\n\n"
-            "ℹ️ آمار از زمان فعال بودن ثبت فعالیت ربات است."
+            f"┈┅━━⊷⊰ مشخصات کاربر ⊱⊶━━┅┈\n"
+            f"🇩🇯 نام: {name[:80]}\n"
+            f"🔥 شناسه: {target}\n\n"
+            f"⭐️ فعالیت امروز: {d['today']}\n"
+            f"⭐️ فعالیت دیروز: {d['yesterday']}\n"
+            f"💛 فعالیت کل: {d['total']}\n\n"
+            f"🩵 ادد امروز: {add_today}\n"
+            f"🌸 ادد کل: {add_total}\n\n"
+            f"🌱 رتبه: {rank_text}\n"
+            f"🖤 مقام: {rank}\n"
+            f"💜 لقب: {nickname['nickname'] if nickname else 'تعیین نشده'}\n\n"
+            "ℹ️ آمار ادد از زمان نصب این نسخه ثبت می‌شود."
         )
         from .premium_emoji import replace_emoji_html
         def profile_html(body):
-            return "\n".join(
-                "<b>" + replace_emoji_html(line)[0] + "</b>"
-                if i == 0 or line in ("📊 گزارش فعالیت", "🎮 سرگرمی و افتخارات")
-                else replace_emoji_html(line)[0]
-                for i, line in enumerate(body.splitlines())
-            )
+            lines = []
+            for index, line in enumerate(body.splitlines()):
+                if index == 0:
+                    lines.append("<b>" + replace_emoji_html(line)[0] + "</b>")
+                elif ":" in line:
+                    label, value = line.split(":", 1)
+                    lines.append("<b>" + replace_emoji_html(label + ":")[0] + "</b>" +
+                                 replace_emoji_html(value)[0])
+                else:
+                    lines.append(replace_emoji_html(line)[0])
+            return "\n".join(lines)
         copy_markup = InlineKeyboardMarkup([[
             InlineKeyboardButton("📋 کاپی آیدی", copy_text=CopyTextButton(str(target)))
         ]])
@@ -893,12 +921,90 @@ class AdvancedHandlers:
         await reply_ui(update.effective_message, "🏆 رتبه‌بندی بازی‌ها\n" + ("\n".join(lines) or "هنوز امتیازی ثبت نشده است."))
 
     async def cmd_stats(self, update, ctx):
-        if not await self._admin(update):
+        if not self.active_group(update):
             return
-        u = update.effective_user
-        today, total, points = activity_stats(self.store, update.effective_chat.id, u.id)
-        await reply_ui(update.effective_message, 
-            f"📊 آمار {u.first_name}:\nپیام‌های امروز: {today}\nکل پیام‌ها: {total}\nامتیاز بازی‌ها: {points}")
+        message, chat, user = update.effective_message, update.effective_chat, update.effective_user
+        today, mine_total, _ = activity_stats(self.store, chat.id, user.id)
+        totals = group_activity_kinds(self.store, chat.id)
+        group_total = self.store.db.one(
+            "SELECT COALESCE(SUM(messages),0) AS n FROM activity_daily WHERE chat_id=?", (chat.id,)
+        )["n"]
+        joined = group_activity_total(self.store, chat.id, "joined")
+        added = group_activity_total(self.store, chat.id, "add")
+        kicked = group_activity_total(self.store, chat.id, "kicked")
+        left = group_activity_total(self.store, chat.id, "left")
+        special_row = self.store.db.one(
+            "SELECT COUNT(DISTINCT user_id) AS n FROM group_special_members WHERE chat_id=?", (chat.id,)
+        )
+        special_count = int(special_row["n"]) if special_row else 0
+        try:
+            member_count = await ctx.bot.get_chat_member_count(chat.id)
+            admins = await ctx.bot.get_chat_administrators(chat.id)
+            owner_ids = {a.user.id for a in admins if a.status in ("creator", "owner")}
+            admin_count = sum(1 for a in admins if a.status == "administrator")
+            honorary = self.store.db.all(
+                "SELECT user_id FROM group_honorary_roles WHERE chat_id=?", (chat.id,)
+            )
+            owner_count = len(owner_ids) + sum(1 for r in honorary if r["user_id"] not in owner_ids)
+        except TelegramError:
+            member_count, owner_count, admin_count = "—", "—", "—"
+
+        now = datetime.now(timezone.utc).astimezone(timezone(timedelta(minutes=self.store.tz)))
+        weekdays = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
+        jy, jm, jd = gregorian_to_jalali(now.year, now.month, now.day)
+        date_text = f"{weekdays[now.weekday()]} | {jd} - {jm} - {jy}"
+        time_text = now.strftime("%H:%M:%S")
+
+        def top_lines(rows, unit):
+            if not rows:
+                return "• هنوز آماری ثبت نشده است."
+            medals = ("🥇", "🥈", "🥉", "🏅")
+            lines = []
+            for index, row in enumerate(rows[:4]):
+                lines.append(f"• نفر {medals[index]} : <b>{int(row['count'])}</b> {unit}")
+                lines.append(f"• {escape(str(row['name'])[:80])}")
+            return "\n".join(lines)
+
+        top_messages = activity_top(self.store, chat.id)[:4]
+        top_adders = activity_top_adds(self.store, chat.id, 4)
+        report = (
+            "⑉ <b>آمار گروه تا این لحظه</b>\n\n"
+            f"• <b>{date_text}</b>\n"
+            f"• <b>ساعت | {time_text}</b>\n\n"
+            f"⑉ <b>عنوان:</b> {escape(chat.title or 'گروه')}\n"
+            f"⑉ <b>شناسه:</b>\n<code>{chat.id}</code>\n"
+            f"⑉ <b>اعضای فعلی:</b> {member_count}\n"
+            f"⑉ <b>مالکان:</b> {owner_count} نفر\n"
+            f"⑉ <b>مدیران:</b> {admin_count} نفر\n"
+            f"⑉ <b>عضو ویژه:</b> {special_count} نفر\n\n"
+            f"• <b>ورود عضو:</b> {joined} نفر\n"
+            f"• <b>ادد عضو:</b> {added} نفر\n"
+            f"• <b>عضو جدید:</b> {joined} نفر\n"
+            f"• <b>اخراج عضو:</b> {kicked} نفر\n"
+            f"• <b>خروج عضو:</b> {left} نفر\n"
+            f"• <b>کل پیام:</b> {int(group_total)} پیام\n"
+            f"• <b>پیام شما:</b> {today} امروز ({mine_total} کل)\n\n"
+            f"• <b>متن:</b> {totals.get('text', 0)} پیام\n"
+            f"• <b>فوروارد:</b> {totals.get('forward', 0)} پیام\n"
+            f"• <b>عکس:</b> {totals.get('photo', 0)} پیام\n"
+            f"• <b>استیکر:</b> {totals.get('sticker', 0)} پیام\n"
+            f"• <b>فیلم:</b> {totals.get('video', 0)} پیام\n"
+            f"• <b>موزیک:</b> {totals.get('music', 0)} پیام\n"
+            f"• <b>ویس:</b> {totals.get('voice', 0)} پیام\n"
+            f"• <b>گیف:</b> {totals.get('gif', 0)} پیام\n"
+            f"• <b>سلفی:</b> {totals.get('selfie', 0)} پیام\n"
+            f"• <b>فایل:</b> {totals.get('file', 0)} پیام\n"
+            f"• <b>مخاطب:</b> {totals.get('contact', 0)} پیام\n"
+            f"• <b>موقعیت:</b> {totals.get('location', 0)} پیام\n\n"
+            "┈┅┅━ <b>نفرات برتر ادد</b> ━┅┅┈\n"
+            f"{top_lines(top_adders, 'بار')}\n"
+            "┈┅┅━ <b>نفرات برتر چت</b> ━┅┅┈\n"
+            f"{top_lines(top_messages, 'پیام')}\n"
+            "┈┅┅━ <b>نفرات برتر کال</b> ━┅┅┈\n"
+            "رتبه‌بندی حضور یا مدت کال برای هر عضو در این نسخه در دسترس نیست.\n\n"
+            "<i>آمار ادد، ورود و خروج اعضا و نوع پیام‌ها از زمان فعال‌شدن این نسخه در گروه ثبت می‌شود.</i>"
+        )
+        await message.reply_text(report, parse_mode="HTML")
 
     async def cmd_top(self, update, ctx):
         if not await self._admin(update):

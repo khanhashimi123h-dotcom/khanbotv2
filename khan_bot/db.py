@@ -137,7 +137,21 @@ CREATE TABLE member_shortcuts(
 );
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7), (8, SCHEMA_V8), (9, SCHEMA_V9)]
+SCHEMA_V10 = """
+CREATE TABLE IF NOT EXISTS group_activity_daily(
+    chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, day TEXT NOT NULL,
+    kind TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(chat_id,user_id,day,kind));
+CREATE INDEX IF NOT EXISTS ix_group_activity_kind ON group_activity_daily(chat_id,kind,day);
+"""
+
+SCHEMA_V11 = """
+ALTER TABLE groups ADD COLUMN access_status TEXT NOT NULL DEFAULT 'approved';
+ALTER TABLE groups ADD COLUMN access_until INTEGER;
+ALTER TABLE groups ADD COLUMN access_notified INTEGER NOT NULL DEFAULT 0;
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7), (8, SCHEMA_V8), (9, SCHEMA_V9), (10, SCHEMA_V10), (11, SCHEMA_V11)]
 
 
 class DB:

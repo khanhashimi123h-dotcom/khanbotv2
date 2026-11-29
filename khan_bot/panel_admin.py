@@ -31,7 +31,8 @@ class AdminMixin:
         kb = [[B("🧰 استودیوی ساخت پیام", "p:studio")],
               [B("👥 گروه‌ها", "p:grp"), B("🕘 تاریخچه", "p:hist")]]
         if level == "owner":
-            kb.insert(1, [B("🛡 مدیران و دسترسی‌ها", "p:mgrs")])
+            kb.insert(1, [B("🔐 درخواست دسترسی گروه‌ها", "p:access")])
+            kb.insert(2, [B("🛡 مدیران ربات", "p:mgrs")])
         kb.append([B("✖️ بستن", "p:close")])
         who = "صاحب ربات" if level == "owner" else "مدیر ربات"
         return Reply(f"👑 پنل مدیریت — {who}\n📊 {len(groups)} گروه فعال\nپیام‌ها، دکمه‌ها و متن‌های گروه را بدون کدنویسی تنظیم کنید:", kb)
@@ -94,7 +95,7 @@ class AdminMixin:
             return Reply("👥 ربات هنوز در هیچ گروهی نیست.\nآن را به گروه اضافه کنید و ادمین کنید؛ خودکار اینجا می‌آید.", [[B("⬅️ برگشت", "p:main")]])
         part, pg, pages = paginate(groups, to_int(page, 0), 6)
         kb = [[B(("✅ " if g.active else "⏸ ") + (g.title or str(g.chat_id)), f"p:gr:{g.chat_id}")] for g in part]
-        kb += nav_row("p:grp", pg, pages) + [[B("⬅️ برگشت", "p:main")]]
+        kb += nav_row("p:grp", pg, pages) + [[B("🔐 دسترسی گروه‌ها", "p:access")], [B("⬅️ برگشت", "p:main")]]
         return Reply(f"👥 گروه‌ها ({len(groups)})\n✅ فعال   ⏸ غیرفعال", kb)
 
     async def c_gr(self, ctx: PCtx, chat_id: str) -> Reply:
@@ -102,7 +103,18 @@ class AdminMixin:
         g = self.store.get_group(cid)
         if not g:
             raise PanelError("گروه پیدا نشد.")
-        lines = [f"👥 {g.title}", "وضعیت: " + ("✅ فعال" if g.active else "⏸ غیرفعال (ربات در این گروه هیچ قانون یا قابلیتی اجرا نمی‌کند)")]
+        if g.access_status == "pending":
+            access_label = "⏳ در انتظار تأیید صاحب ربات"
+        elif g.access_status == "denied":
+            access_label = "⛔ درخواست دسترسی رد شده"
+        elif g.access_until and g.access_until <= self.store.now():
+            access_label = "⌛ دسترسی پایان یافته"
+        elif g.access_until:
+            access_label = f"✅ دسترسی تا {self.store.t(g.access_until)}"
+        else:
+            access_label = "✅ دسترسی تأییدشده"
+        lines = [f"👥 {g.title}", f"دسترسی ربات: {access_label}",
+                 "وضعیت: " + ("✅ فعال" if g.active else "⏸ غیرفعال (در این گروه اجرا نمی‌شود)")]
         try:
             p = await self.gw.bot_permissions(cid)
             have = {"delete": p.can_delete, "restrict": p.can_restrict}
@@ -128,7 +140,9 @@ class AdminMixin:
         lines.append(f"\nتنظیمات اختصاصی این گروه: {n} مورد")
         kb = [[B("⚙️ تنظیمات این گروه", f"p:fs:{cid}"), B("📝 پیام‌های این گروه", f"p:gmsg:{cid}")]]
         if ctx.level == "owner":
-            kb.append([B("⏸ غیرفعال کردن" if g.active else "✅ فعال کردن", f"p:gra:{cid}")])
+            kb.append([B("🔐 مدیریت مدت دسترسی", f"p:as:{cid}")])
+            if g.access_status == "approved" and (not g.access_until or g.access_until > self.store.now()):
+                kb.append([B("⏸ غیرفعال کردن" if g.active else "✅ فعال کردن", f"p:gra:{cid}")])
         kb.append([B("⬅️ برگشت", "p:grp")])
         return Reply("\n".join(lines), kb)
 
@@ -341,6 +355,90 @@ class AdminMixin:
     async def c_fx(self, ctx: PCtx) -> Reply:
         ctx.st.pop("s", None)
         return Reply("لغو شد؛ هیچ تغییری اعمال نشد.", [[B("⬅️ پنل", "p:main")]])
+
+    # ------------------------------------------------------------ درخواست دسترسی گروه‌ها
+    async def c_access(self, ctx: PCtx, page: str = "0") -> Reply:
+        self._owner_only(ctx)
+        groups = self.store.list_groups()
+        now = self.store.now()
+        groups.sort(key=lambda g: (0 if g.access_status == "pending" else
+                                   1 if g.access_status == "approved" and g.access_until and g.access_until <= now
+                                   else 2, (g.title or "").casefold(), g.chat_id))
+        if not groups:
+            return Reply("🔐 هنوز گروهی برای بررسی ثبت نشده است.", [[B("⬅️ پنل", "p:main")]])
+        part, pg, pages = paginate(groups, to_int(page, 0), 6)
+        kb = []
+        for g in part:
+            if g.access_status == "pending":
+                state = "⏳ درخواست تازه"
+            elif g.access_status == "denied":
+                state = "⛔ ردشده"
+            elif g.access_until and g.access_until <= now:
+                state = "⌛ پایان‌یافته"
+            elif g.access_until:
+                state = "✅ فعال"
+            else:
+                state = "✅ تأییدشده"
+            kb.append([B(f"{state} · {g.title or g.chat_id}", f"p:as:{g.chat_id}")])
+        kb += nav_row("p:access", pg, pages) + [[B("⬅️ برگشت", "p:main")]]
+        pending = sum(1 for g in groups if g.access_status == "pending")
+        return Reply(f"🔐 دسترسی گروه‌ها\nدرخواست‌های منتظر: {pending}\nگروه را برای بررسی انتخاب کنید:", kb)
+
+    async def c_as(self, ctx: PCtx, chat_id: str) -> Reply:
+        self._owner_only(ctx)
+        cid = to_int(chat_id)
+        g = self.store.get_group(cid)
+        if not g:
+            raise PanelError("گروه پیدا نشد.")
+        if g.access_status == "pending":
+            state = "⏳ این گروه منتظر تأیید شماست."
+        elif g.access_status == "denied":
+            state = "⛔ درخواست قبلی رد شده است."
+        elif g.access_until and g.access_until <= self.store.now():
+            state = f"⌛ دسترسی در {self.store.t(g.access_until)} پایان یافته است."
+        elif g.access_until:
+            state = f"✅ دسترسی فعال تا {self.store.t(g.access_until)} است."
+        else:
+            state = "✅ این گروه دسترسی تأییدشده دارد."
+        kb = [[B("✅ اجازه می‌دهم؛ انتخاب مدت", f"p:aalow:{cid}")]]
+        if g.access_status == "pending":
+            kb.append([B("⛔ رد درخواست", f"p:adeny:{cid}")])
+        elif g.access_status == "approved":
+            kb.append([B("⛔ لغو دسترسی", f"p:adeny:{cid}")])
+        kb.append([B("⬅️ فهرست گروه‌ها", "p:access"), B("🏠 پنل", "p:main")])
+        return Reply(f"🔐 دسترسی گروه «{g.title or cid}»\nشناسه: {cid}\n{state}\n\n"
+                     "برای دسترسی تازه یا تمدید، اجازه را بزنید و سپس مدت را انتخاب کنید.", kb)
+
+    async def c_aallow(self, ctx: PCtx, chat_id: str) -> Reply:
+        self._owner_only(ctx)
+        cid = to_int(chat_id)
+        g = self.store.get_group(cid)
+        if not g or not g.present:
+            raise PanelError("گروه دیگر در دسترس نیست.")
+        days = (7, 30, 60, 90, 120)
+        kb = [[B(f"✅ دسترسی برای {d} روز", f"p:adur:{cid}:{d}")] for d in days]
+        kb.append([B("⬅️ برگشت", f"p:as:{cid}")])
+        return Reply(f"اجازهٔ استفاده برای «{g.title or cid}»\nمدت دسترسی را انتخاب کنید:", kb)
+
+    async def c_adur(self, ctx: PCtx, chat_id: str, days: str) -> Reply:
+        self._owner_only(ctx)
+        cid, count = to_int(chat_id), to_int(days)
+        if count not in (7, 30, 60, 90, 120):
+            raise PanelError("مدت دسترسی معتبر نیست.")
+        g = self.store.get_group(cid)
+        if not g or not g.present:
+            raise PanelError("گروه دیگر در دسترس نیست.")
+        self.store.set_group_access(cid, "approved", ctx.user, count)
+        return await self.c_as(ctx, str(cid))
+
+    async def c_adeny(self, ctx: PCtx, chat_id: str) -> Reply:
+        self._owner_only(ctx)
+        cid = to_int(chat_id)
+        g = self.store.get_group(cid)
+        if not g:
+            raise PanelError("گروه پیدا نشد.")
+        self.store.set_group_access(cid, "denied", ctx.user)
+        return await self.c_as(ctx, str(cid))
 
     # ------------------------------------------------------------ مدیران ربات
     def _owner_only(self, ctx: PCtx):

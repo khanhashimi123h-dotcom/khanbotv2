@@ -12,7 +12,7 @@ from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, 
 from .advanced_handlers import AdvancedHandlers, parse_group_text
 from .member_shortcuts import handle_member_command
 from .media_convert import convert_reply
-from .group_features import record_activity
+from .group_features import record_activity, record_group_event, message_kinds
 from .message_style import reply_ui, format_message
 from .premium_emoji import decorated_message
 from .premium_pack import (parse_pack_command, parse_pack_name, build_ids,
@@ -304,7 +304,8 @@ class Handlers:
             return
         if not self.group_ok(chat):
             return
-        record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "")
+        record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "",
+                        timestamp=int(m.date.timestamp()) if m.date else None, kinds=message_kinds(m))
         self.advanced.extras.record(chat.id, m.message_id)
 
     async def maybe_basic_group_text(self, update, ctx) -> bool:
@@ -368,6 +369,9 @@ class Handlers:
             if await self.advanced.inspect(update):
                 return
             command = norm(m.text or "")
+            if command in ("آمار", "stats"):
+                await self.advanced.cmd_stats(update, ctx)
+                return
             if command in ("پین", "pin"):
                 await self.advanced.cmd_pin(update, ctx)
                 return
@@ -416,6 +420,24 @@ class Handlers:
         chat, m = update.effective_chat, update.effective_message
         if chat.type == "private" or not self.group_ok(chat):
             return
+        actor = getattr(m, "from_user", None)
+        timestamp = int(m.date.timestamp()) if m.date else None
+        for member in (getattr(m, "new_chat_members", None) or []):
+            if getattr(member, "is_bot", False):
+                continue
+            record_group_event(self.store, chat.id, member.id, "joined",
+                               name=member.full_name or str(member.id), username=member.username or "",
+                               timestamp=timestamp)
+            if actor and not actor.is_bot and actor.id != member.id:
+                record_group_event(self.store, chat.id, actor.id, "add",
+                                   name=actor.full_name or str(actor.id), username=actor.username or "",
+                                   timestamp=timestamp)
+        member = getattr(m, "left_chat_member", None)
+        if member and not getattr(member, "is_bot", False):
+            kind = "kicked" if actor and actor.id != member.id else "left"
+            record_group_event(self.store, chat.id, member.id, kind,
+                               name=member.full_name or str(member.id), username=member.username or "",
+                               timestamp=timestamp)
         # گروه فقط پاسخ مدیران را می‌دهد، پس پیام خوش‌آمدگویی خودکار برای اعضا غیرفعال است.
         if self.store.feature_enabled(chat.id, "clean_service"):
             try:
@@ -430,6 +452,18 @@ class Handlers:
         if c.chat.type in ("group", "supergroup"):
             if c.new_chat_member.status in ("member", "administrator"):
                 self.store.upsert_group(c.chat.id, c.chat.title or "")
+                group = self.store.get_group(c.chat.id)
+                if group and group.access_status == "pending" and not group.access_notified:
+                    try:
+                        await self.gw.send_message(
+                            self.auth.owner_id,
+                            f"🔐 درخواست دسترسی گروه «{group.title or c.chat.id}»\n"
+                            "آیا اجازه می‌دهید این گروه از ربات استفاده کند؟",
+                            buttons=[[{"text": "🔎 بررسی درخواست", "data": f"p:as:{c.chat.id}"}]],
+                        )
+                        self.store.mark_access_notified(c.chat.id)
+                    except Exception as e:
+                        log.info("ارسال درخواست دسترسی به صاحب ربات نشد: %s", type(e).__name__)
             else:
                 self.store.set_present(c.chat.id, False)
 
@@ -519,7 +553,7 @@ class Handlers:
             app.add_handler(CommandHandler(name, handler if name == "id" else self.admin_command(handler)))
         for name in ADVANCED_COMMANDS:
             handler = getattr(self.advanced, "cmd_" + name)
-            app.add_handler(CommandHandler(name, handler if name == "answer" else self.admin_command(handler)))
+            app.add_handler(CommandHandler(name, handler if name in ("answer", "stats") else self.admin_command(handler)))
         for alias, target in EXTRA_SLASH_ALIASES.items():
             handler = getattr(self.advanced, "cmd_" + target)
             app.add_handler(CommandHandler(alias, handler if target == "profile" else self.admin_command(handler)))

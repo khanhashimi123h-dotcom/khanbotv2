@@ -134,12 +134,48 @@ class GroupFun:
         return f"✅ آفرین {name[:40]}! پاسخ درست «{display}» بود. یک امتیاز گرفتی."
 
 
-def record_activity(store, chat_id: int, user_id: int, name: str, username: str = "", *, timestamp=None):
-    """فقط شمارش پیام روزانه؛ متن و شناسهٔ پیام ذخیره نمی‌شود."""
+def _activity_day(store, timestamp=None):
     zone = timezone(timedelta(minutes=store.tz))
     instant = datetime.fromtimestamp(timestamp, timezone.utc) if timestamp is not None else datetime.now(timezone.utc)
-    day = instant.astimezone(zone).date().isoformat()
-    now = int(instant.timestamp())
+    return instant.astimezone(zone).date().isoformat(), int(instant.timestamp())
+
+
+def message_kinds(message) -> tuple[str, ...]:
+    """کلاس‌بندی پیام؛ متن پیام در دیتابیس ذخیره نمی‌شود."""
+    kinds = []
+    if getattr(message, "text", None):
+        kinds.append("text")
+    if getattr(message, "photo", None):
+        kinds.append("photo")
+    if getattr(message, "sticker", None):
+        kinds.append("sticker")
+    if getattr(message, "video", None):
+        kinds.append("video")
+    if getattr(message, "audio", None):
+        kinds.append("music")
+    if getattr(message, "voice", None):
+        kinds.append("voice")
+    if getattr(message, "animation", None):
+        kinds.append("gif")
+    if getattr(message, "video_note", None):
+        kinds.append("selfie")
+    if getattr(message, "document", None):
+        kinds.append("file")
+    if getattr(message, "contact", None):
+        kinds.append("contact")
+    if getattr(message, "location", None) or getattr(message, "venue", None):
+        kinds.append("location")
+    if getattr(message, "forward_origin", None):
+        kinds.append("forward")
+    if not kinds:
+        kinds.append("other")
+    return tuple(kinds)
+
+
+def record_activity(store, chat_id: int, user_id: int, name: str, username: str = "", *,
+                    timestamp=None, kinds: tuple[str, ...] = ()):
+    """فقط شمارش فعالیت؛ متن و شناسهٔ پیام ذخیره نمی‌شود."""
+    day, now = _activity_day(store, timestamp)
     with store.db.tx():
         store.db.execute(
             "INSERT INTO member_profiles(chat_id,user_id,name,username,first_seen,last_seen) "
@@ -148,10 +184,85 @@ def record_activity(store, chat_id: int, user_id: int, name: str, username: str 
             (chat_id, user_id, name[:80], (username or "")[:64], now, now),
         )
         store.db.execute(
-        "INSERT INTO activity_daily(chat_id,user_id,day,name,messages) VALUES(?,?,?,?,1) "
-        "ON CONFLICT(chat_id,user_id,day) DO UPDATE SET name=excluded.name,messages=activity_daily.messages+1",
-        (chat_id, user_id, day, name[:80]),
+            "INSERT INTO activity_daily(chat_id,user_id,day,name,messages) VALUES(?,?,?,?,1) "
+            "ON CONFLICT(chat_id,user_id,day) DO UPDATE SET name=excluded.name,messages=activity_daily.messages+1",
+            (chat_id, user_id, day, name[:80]),
         )
+        for kind in set(kinds):
+            store.db.execute(
+                "INSERT INTO group_activity_daily(chat_id,user_id,day,kind,count) VALUES(?,?,?,?,1) "
+                "ON CONFLICT(chat_id,user_id,day,kind) DO UPDATE SET count=group_activity_daily.count+1",
+                (chat_id, user_id, day, kind),
+            )
+
+
+def record_group_event(store, chat_id: int, user_id: int, kind: str, *,
+                       name: str = "", username: str = "", timestamp=None):
+    """ثبت آمار عضویت/ادد بدون نگهداری متن پیام سیستمی."""
+    day, now = _activity_day(store, timestamp)
+    with store.db.tx():
+        if name:
+            store.db.execute(
+                "INSERT INTO member_profiles(chat_id,user_id,name,username,first_seen,last_seen) "
+                "VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
+                "name=excluded.name,username=excluded.username,last_seen=MAX(member_profiles.last_seen,excluded.last_seen)",
+                (chat_id, user_id, name[:80], (username or "")[:64], now, now),
+            )
+        store.db.execute(
+            "INSERT INTO group_activity_daily(chat_id,user_id,day,kind,count) VALUES(?,?,?,?,1) "
+            "ON CONFLICT(chat_id,user_id,day,kind) DO UPDATE SET count=group_activity_daily.count+1",
+            (chat_id, user_id, day, kind),
+        )
+
+
+def group_activity_total(store, chat_id: int, kind: str) -> int:
+    row = store.db.one(
+        "SELECT COALESCE(SUM(count),0) AS total FROM group_activity_daily WHERE chat_id=? AND kind=?",
+        (chat_id, kind),
+    )
+    return int(row["total"])
+
+
+def group_activity_user_stats(store, chat_id: int, user_id: int, kind: str) -> tuple[int, int]:
+    today, _ = _activity_day(store)
+    row = store.db.one(
+        "SELECT COALESCE(SUM(count),0) AS total, "
+        "COALESCE(SUM(CASE WHEN day=? THEN count ELSE 0 END),0) AS today "
+        "FROM group_activity_daily WHERE chat_id=? AND user_id=? AND kind=?",
+        (today, chat_id, user_id, kind),
+    )
+    return int(row["today"]), int(row["total"])
+
+
+def group_activity_kinds(store, chat_id: int) -> dict[str, int]:
+    return {r["kind"]: int(r["total"]) for r in store.db.all(
+        "SELECT kind, SUM(count) AS total FROM group_activity_daily "
+        "WHERE chat_id=? GROUP BY kind", (chat_id,),
+    )}
+
+
+def activity_top_adds(store, chat_id: int, limit: int = 4):
+    return store.db.all(
+        "SELECT a.user_id, COALESCE(NULLIF(MAX(p.name),''),CAST(a.user_id AS TEXT)) AS name, "
+        "SUM(a.count) AS count FROM group_activity_daily a "
+        "LEFT JOIN member_profiles p ON p.chat_id=a.chat_id AND p.user_id=a.user_id "
+        "WHERE a.chat_id=? AND a.kind='add' GROUP BY a.user_id "
+        "ORDER BY count DESC,a.user_id LIMIT ?",
+        (chat_id, max(1, min(4, int(limit)))),
+    )
+
+
+def activity_rank(store, chat_id: int, user_id: int):
+    today, total, _ = activity_stats(store, chat_id, user_id)
+    if total <= 0:
+        return None
+    row = store.db.one(
+        "SELECT COUNT(*) AS ahead FROM ("
+        "SELECT user_id,SUM(messages) AS total FROM activity_daily WHERE chat_id=? "
+        "GROUP BY user_id HAVING total>?)",
+        (chat_id, total),
+    )
+    return int(row["ahead"]) + 1
 
 
 def activity_stats(store, chat_id: int, user_id: int):

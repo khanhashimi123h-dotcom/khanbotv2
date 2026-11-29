@@ -28,6 +28,9 @@ class Group:
     title: str
     active: bool
     present: bool
+    access_status: str = "approved"
+    access_until: Optional[int] = None
+    access_notified: bool = False
 
 
 @dataclass
@@ -104,27 +107,58 @@ class Store:
 
     # ------------------------------------------------------------ گروه‌ها
     def _group(self, r) -> Group:
-        return Group(r["chat_id"], r["title"], bool(r["active"]), bool(r["present"]))
+        status = r["access_status"]
+        until = r["access_until"]
+        access_ok = status == "approved" and (until is None or int(until) > self.now())
+        return Group(r["chat_id"], r["title"], bool(r["active"]) and access_ok, bool(r["present"]),
+                     status, int(until) if until is not None else None, bool(r["access_notified"]))
 
     def upsert_group(self, chat_id: int, title: str):
         with self.db.tx():
-            r = self.db.one("SELECT 1 FROM groups WHERE chat_id=?", (chat_id,))
+            r = self.db.one("SELECT present,access_status,access_until FROM groups WHERE chat_id=?", (chat_id,))
             if r:
-                self.db.execute("UPDATE groups SET title=?, present=1 WHERE chat_id=?", (title or "", chat_id))
+                expired = r["access_until"] is not None and int(r["access_until"]) <= self.now()
+                if not r["present"] and (r["access_status"] != "approved" or expired):
+                    self.db.execute(
+                        "UPDATE groups SET title=?,present=1,active=0,access_status='pending',"
+                        "access_until=NULL,access_notified=0 WHERE chat_id=?", (title or "", chat_id))
+                else:
+                    self.db.execute("UPDATE groups SET title=?,present=1 WHERE chat_id=?", (title or "", chat_id))
             else:
-                self.db.execute("INSERT INTO groups(chat_id,title,active,present,added_at) VALUES(?,?,1,1,?)",
-                                (chat_id, title or "", self.now()))
+                self.db.execute(
+                    "INSERT INTO groups(chat_id,title,active,present,added_at,access_status,access_notified) "
+                    "VALUES(?,?,0,1,?,'pending',0)", (chat_id, title or "", self.now()))
 
     def set_present(self, chat_id: int, present: bool):
         self.db.execute("UPDATE groups SET present=? WHERE chat_id=?", (1 if present else 0, chat_id))
+
+    def mark_access_notified(self, chat_id: int):
+        self.db.execute("UPDATE groups SET access_notified=1 WHERE chat_id=? AND access_status='pending'", (chat_id,))
+
+    def set_group_access(self, chat_id: int, status: str, actor: Actor, days: Optional[int] = None):
+        if status not in ("approved", "denied", "pending"):
+            raise ValueError("invalid group access status")
+        until = self.now() + int(days) * 86400 if status == "approved" and days else None
+        active = 1 if status == "approved" and until and until > self.now() else 0
+        self.db.execute(
+            "UPDATE groups SET access_status=?,access_until=?,active=?,access_notified=1 WHERE chat_id=?",
+            (status, until, active, chat_id))
+        label = f"برای {days} روز" if until else "لغو شد"
+        self.log(actor, "دسترسی گروه‌ها", "تغییر دسترسی", str(chat_id),
+                 f"دسترسی گروه «{self.group_title(chat_id)}» {label}؛ وضعیت {status}")
 
     def get_group(self, chat_id: int) -> Optional[Group]:
         r = self.db.one("SELECT * FROM groups WHERE chat_id=?", (chat_id,))
         return self._group(r) if r else None
 
     def list_groups(self, active_only=False) -> list:
-        q = "SELECT * FROM groups WHERE present=1" + (" AND active=1" if active_only else "") + " ORDER BY title, chat_id"
-        return [self._group(r) for r in self.db.all(q)]
+        q = "SELECT * FROM groups WHERE present=1"
+        args = ()
+        if active_only:
+            q += " AND active=1 AND access_status='approved' AND (access_until IS NULL OR access_until>?)"
+            args = (self.now(),)
+        q += " ORDER BY title, chat_id"
+        return [self._group(r) for r in self.db.all(q, args)]
 
     def group_title(self, chat_id) -> str:
         g = self.get_group(int(chat_id))
