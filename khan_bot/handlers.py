@@ -113,7 +113,7 @@ class Handlers:
         if reply.text:
             body = format_message(reply.text)
             if body:
-                first, sep, rest = body.partition("\\n")
+                first, sep, rest = body.partition("\n")
                 if first and not (first.startswith("**") and first.endswith("**")):
                     body = f"**{first}**" + (sep + rest if sep else "")
             await self.gw.send_message(chat_id, body, buttons=reply.kb or None)
