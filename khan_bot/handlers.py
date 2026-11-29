@@ -1,6 +1,8 @@
 """اتصال به تلگرام: تبدیل به‌روزرسانی‌ها به رویداد و فرستادن پاسخ‌ها."""
 from __future__ import annotations
 
+from calendar import monthrange
+from datetime import datetime, timedelta, timezone
 import logging
 import re
 
@@ -322,6 +324,33 @@ class Handlers:
         return True
 
     # ---------------------------------------------------------------- پیام‌های عادی
+    async def timed_admin_access(self, update, ctx, command):
+        if not self.auth.is_owner(update.effective_user.id):
+            return
+        chat, message = update.effective_chat, update.effective_message
+        match = re.fullmatch(r"ادمین شو (1[0-2]|[1-9]) ماه", command)
+        if not match:
+            await reply_ui(message, "مدت را از ۱ تا ۱۲ ماه بنویس. نمونه: ادمین شو ۳ ماه")
+            return
+        try:
+            member = await ctx.bot.get_chat_member(chat.id, ctx.bot.id)
+        except TelegramError:
+            await reply_ui(message, "بررسی مقام ربات ممکن نشد. دوباره امتحان کن.")
+            return
+        if member.status != "administrator":
+            await reply_ui(message, "اول در تنظیمات مدیران گروه، ربات را ادمین کن. سپس همین دستور را دوباره بفرست.")
+            return
+        months = int(match.group(1))
+        zone = timezone(timedelta(minutes=self.store.tz))
+        today = datetime.fromtimestamp(self.store.now(), zone).date()
+        year_offset, month_index = divmod(today.month - 1 + months, 12)
+        year, month = today.year + year_offset, month_index + 1
+        end = today.replace(year=year, month=month, day=min(today.day, monthrange(year, month)[1]))
+        with self.store.db.tx():
+            self.store.upsert_group(chat.id, chat.title or "")
+            self.store.set_group_access(chat.id, "approved", self.actor(update.effective_user), (end - today).days)
+        await reply_ui(message, f"✅ مدیریت ربات برای {months} ماه از امروز فعال شد.\n📅 تاریخ پایان (میلادی): {end}")
+
     async def on_message(self, update: Update, ctx):
         m, chat, u = update.effective_message, update.effective_chat, update.effective_user
         if not m or not u or u.is_bot or chat.type == "channel":
@@ -330,6 +359,11 @@ class Handlers:
         first = text.split(None, 1)[0].lstrip("/").split("@")[0].lower() if text.startswith("/") else ""
         if first in RESERVED_COMMANDS or first in BASIC_COMMANDS or first in ADVANCED_COMMANDS or first in EXTRA_SLASH_ALIASES:
             return
+        if chat.type in ("group", "supergroup"):
+            command = norm(m.text or "")
+            if command == "ادمین شو" or command.startswith("ادمین شو "):
+                await self.timed_admin_access(update, ctx, command)
+                return
         # Owner may set the global Premium pack from private chat.
         if chat.type == "private" and parse_pack_command(text) is not None:
             await self.cmd_setpack(update, ctx)
