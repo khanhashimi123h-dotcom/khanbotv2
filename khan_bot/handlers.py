@@ -303,6 +303,7 @@ class Handlers:
         if not m or not chat or not u or u.is_bot or chat.type not in ("group", "supergroup"):
             return
         if not self.group_ok(chat):
+            await self._notify_pending_access(chat)
             return
         record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "",
                         timestamp=int(m.date.timestamp()) if m.date else None, kinds=message_kinds(m))
@@ -447,23 +448,27 @@ class Handlers:
             except Exception as e:   # خطا نباید ربات را از کار بیندازد
                 log.info("پاک‌کردن پیام سیستمی نشد: %s", e)
 
+    async def _notify_pending_access(self, chat):
+        group = self.store.get_group(chat.id)
+        if not group or group.access_status != "pending" or group.access_notified:
+            return
+        try:
+            await self.gw.send_message(
+                self.auth.owner_id,
+                f"🔐 درخواست دسترسی گروه «{group.title or chat.id}»\\n"
+                "آیا اجازه می‌دهید این گروه از ربات شما استفاده کند؟",
+                buttons=[[{"text": "🔎 بررسی درخواست", "data": f"p:as:{chat.id}"}]],
+            )
+            self.store.mark_access_notified(chat.id)
+        except Exception as e:
+            log.info("ارسال درخواست دسترسی به صاحب ربات نشد: %s", type(e).__name__)
+
     async def on_my_member(self, update: Update, ctx):
         c = update.my_chat_member
         if c.chat.type in ("group", "supergroup"):
             if c.new_chat_member.status in ("member", "administrator"):
                 self.store.upsert_group(c.chat.id, c.chat.title or "")
-                group = self.store.get_group(c.chat.id)
-                if group and group.access_status == "pending" and not group.access_notified:
-                    try:
-                        await self.gw.send_message(
-                            self.auth.owner_id,
-                            f"🔐 درخواست دسترسی گروه «{group.title or c.chat.id}»\n"
-                            "آیا اجازه می‌دهید این گروه از ربات استفاده کند؟",
-                            buttons=[[{"text": "🔎 بررسی درخواست", "data": f"p:as:{c.chat.id}"}]],
-                        )
-                        self.store.mark_access_notified(c.chat.id)
-                    except Exception as e:
-                        log.info("ارسال درخواست دسترسی به صاحب ربات نشد: %s", type(e).__name__)
+                await self._notify_pending_access(c.chat)
             else:
                 self.store.set_present(c.chat.id, False)
 
