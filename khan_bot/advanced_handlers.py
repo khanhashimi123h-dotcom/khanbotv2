@@ -258,6 +258,7 @@ class AdvancedHandlers:
         try:
             await ctx.bot.unban_chat_member(chat.id, target, only_if_banned=True)
             self.lists.remove_action(chat.id, target, "ban")
+            self.store.db.execute("DELETE FROM group_link_strikes WHERE chat_id=? AND user_id=?", (chat.id, target))
             await reply_ui(m, f"✅ رفع بن {target} انجام شد. برای بازگشت باید دوباره وارد گروه شود.")
         except TelegramError:
             await reply_ui(m, "❌ رفع بن انجام نشد. آیدی و مجوزهای ربات را بررسی کن.")
@@ -1194,12 +1195,130 @@ class AdvancedHandlers:
             ctx.args = old_args
         return True
 
-    async def inspect(self, update) -> bool:
-        """برای پیام‌های عادی گروه؛ True یعنی پیام حذف شده و اجرا پایان می‌یابد."""
+    async def _is_telegram_group_admin(self, ctx, chat_id: int, user_id: int) -> bool:
+        try:
+            member = await ctx.bot.get_chat_member(chat_id, user_id)
+            return member.status in ("creator", "owner", "administrator")
+        except TelegramError:
+            return False
+
+    async def _may_send_sticker(self, ctx, chat_id: int, user_id: int) -> bool:
+        if await self._is_telegram_group_admin(ctx, chat_id, user_id):
+            return True
+        if self.lists.is_deputy(chat_id, user_id):
+            return True
+        return bool(
+            self.store.db.one("SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
+                              (chat_id, user_id))
+            or self.store.db.one("SELECT 1 FROM group_special_members WHERE chat_id=? AND user_id=?",
+                                 (chat_id, user_id))
+        )
+
+    def _add_link_strike(self, chat_id: int, user_id: int) -> int:
+        now = int(time.time())
+        db = self.store.db
+        with db.tx():
+            row = db.one("SELECT count FROM group_link_strikes WHERE chat_id=? AND user_id=?",
+                         (chat_id, user_id))
+            count = int(row["count"]) + 1 if row else 1
+            db.execute(
+                "INSERT INTO group_link_strikes(chat_id,user_id,count,updated_at) VALUES(?,?,?,?) "
+                "ON CONFLICT(chat_id,user_id) DO UPDATE SET count=excluded.count,updated_at=excluded.updated_at",
+                (chat_id, user_id, count, now),
+            )
+        return count
+
+    async def inspect(self, update, ctx) -> bool:
+        """پاک‌سازی لینک‌ها و استیکرهای غیرمجاز، سپس بررسی ضداسپم و استیکرهای ممنوع."""
         if not self.active_group(update):
             return False
         m, chat, u = update.effective_message, update.effective_chat, update.effective_user
         text = m.text or m.caption or ""
+        entities = list(m.entities or ()) + list(m.caption_entities or ())
+        contains_link = has_link(text) or any(e.type in ("url", "text_link") for e in entities)
+
+        # قفل لینک: فقط مدیران واقعی تلگرام مجازند؛ تخلف چهارم باعث بن می‌شود.
+        if contains_link and self.store.feature_enabled(chat.id, "anti_link"):
+            if not await self._is_telegram_group_admin(ctx, chat.id, u.id):
+                strike = self._add_link_strike(chat.id, u.id)
+                try:
+                    bot_perms = await self.gw.bot_permissions(chat.id)
+                except Exception:
+                    log.exception("could not read bot permissions for link moderation")
+                    bot_perms = None
+
+                deleted = False
+                if bot_perms and bot_perms.can_delete:
+                    try:
+                        await ctx.bot.delete_message(chat_id=chat.id, message_id=m.message_id)
+                        self.store.db.execute(
+                            "DELETE FROM group_recent_messages WHERE chat_id=? AND message_id=?",
+                            (chat.id, m.message_id),
+                        )
+                        deleted = True
+                    except TelegramError:
+                        log.exception("unable to delete link in %s", chat.id)
+
+                banned = False
+                ban_failed = False
+                if strike > 3:
+                    if bot_perms and bot_perms.can_restrict:
+                        try:
+                            await ctx.bot.ban_chat_member(chat.id, u.id)
+                            self.lists.save_action(chat.id, u.id, "ban", ctx.bot.id or 0)
+                            banned = True
+                        except TelegramError:
+                            log.exception("unable to ban repeated link sender %s in %s", u.id, chat.id)
+                            ban_failed = True
+                    else:
+                        ban_failed = True
+
+                if banned:
+                    notice = f"🚫 {u.full_name} برای فرستادن لینک در چهارمین بار از گروه بن شد."
+                elif strike > 3:
+                    notice = "⛔ تخلف چهارم لینک ثبت شد، اما ربات دسترسی بن ندارد یا تلگرام بن را نپذیرفت."
+                else:
+                    notice = f"⚠️ ارسال لینک ممنوع است؛ اخطار {strike}/3."
+                if not deleted:
+                    notice += " پیام پاک نشد؛ دسترسی «حذف پیام‌ها» را برای ربات روشن کنید."
+                try:
+                    await ctx.bot.send_message(chat_id=chat.id, text=notice)
+                except TelegramError:
+                    log.exception("unable to send link moderation notice in %s", chat.id)
+                return True
+
+        # قفل استیکر: مدیر تلگرام، مالک افتخاری، معاون و عضو ویژه مجازند.
+        if (getattr(m, "sticker", None) and self.store.feature_enabled(chat.id, "sticker_lock")
+                and not await self._may_send_sticker(ctx, chat.id, u.id)):
+            try:
+                bot_perms = await self.gw.bot_permissions(chat.id)
+            except Exception:
+                log.exception("could not read bot permissions for sticker moderation")
+                bot_perms = None
+            if bot_perms and bot_perms.can_delete:
+                try:
+                    await ctx.bot.delete_message(chat_id=chat.id, message_id=m.message_id)
+                    self.store.db.execute(
+                        "DELETE FROM group_recent_messages WHERE chat_id=? AND message_id=?",
+                        (chat.id, m.message_id),
+                    )
+                except TelegramError:
+                    log.exception("unable to delete unauthorized sticker in %s", chat.id)
+                    try:
+                        await ctx.bot.send_message(chat_id=chat.id,
+                                                   text="⚠️ پاک‌کردن استیکر نامجاز انجام نشد؛ دسترسی حذف پیام‌ها را بررسی کنید.")
+                    except TelegramError:
+                        pass
+            else:
+                try:
+                    await ctx.bot.send_message(
+                        chat_id=chat.id,
+                        text="⚠️ قفل استیکر فعال است، اما ربات برای حذف استیکر به مجوز «حذف پیام‌ها» نیاز دارد.",
+                    )
+                except TelegramError:
+                    pass
+            return True
+
         reason = None
         if self.store.feature_enabled(chat.id, "anti_spam"):
             limit = self.store.setting_value(chat.id, "anti_spam", "max_messages")
@@ -1208,15 +1327,15 @@ class AdvancedHandlers:
             banned = self.store.get(chat.id, "security.sticker_ids", [])
             if isinstance(banned, list) and m.sticker.file_unique_id in banned:
                 reason = "استیکر ممنوع"
-        if not reason and self.store.feature_enabled(chat.id, "anti_link"):
-            entities = list(m.entities or ()) + list(m.caption_entities or ())
-            if has_link(text) or any(e.type in ("url", "text_link") for e in entities):
-                reason = "لینک ممنوع"
         if reason and not await self.auth.is_group_staff(chat.id, u.id):
             try:
                 perms = await self.gw.bot_permissions(chat.id)
                 if perms.can_delete:
                     await self.gw.delete_message(chat.id, m.message_id)
+                    self.store.db.execute(
+                        "DELETE FROM group_recent_messages WHERE chat_id=? AND message_id=?",
+                        (chat.id, m.message_id),
+                    )
                     log.info("group moderation: deleted %s in %s", reason, chat.id)
                     return True
             except Exception:
