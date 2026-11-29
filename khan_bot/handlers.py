@@ -370,6 +370,9 @@ class Handlers:
             if await self.advanced.inspect(update, ctx):
                 return
             command = norm(m.text or "")
+            if command in ("پینگ", "پنگ", "ping"):
+                await self.advanced.cmd_ping(update, ctx)
+                return
             if command in ("آمار", "stats"):
                 await self.advanced.cmd_stats(update, ctx)
                 return
@@ -558,7 +561,7 @@ class Handlers:
             app.add_handler(CommandHandler(name, handler if name == "id" else self.admin_command(handler)))
         for name in ADVANCED_COMMANDS:
             handler = getattr(self.advanced, "cmd_" + name)
-            app.add_handler(CommandHandler(name, handler if name in ("answer", "stats") else self.admin_command(handler)))
+            app.add_handler(CommandHandler(name, handler if name in ("answer", "stats", "ping") else self.admin_command(handler)))
         for alias, target in EXTRA_SLASH_ALIASES.items():
             handler = getattr(self.advanced, "cmd_" + target)
             app.add_handler(CommandHandler(alias, handler if target == "profile" else self.admin_command(handler)))

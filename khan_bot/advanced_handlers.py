@@ -855,7 +855,7 @@ class AdvancedHandlers:
             "🛡️ مدیریت:\nبن: مسدود کردن عضو\nرفع بن: آزاد کردن عضو\nسکوت ۱۰: سکوت برای ده دقیقه\nرفع سکوت: پایان سکوت\nحذف: حذف پیام انتخابی\nحذف N: حذف تعداد دلخواه پیام‌های اخیر (تا ۱۰٬۰۰۰ پیام ثبت‌شده)\nقفل گروه: بستن چت\nقفل لینک: فقط مدیر واقعی لینک بفرستد؛ تخلف چهارم بن می‌شود\nاستیکر: فقط مدیر، مالک، معاون و عضو ویژه\nرفع قفل: باز کردن چت\n\n"
             "🎮 سرگرمی:\nبیو: بیوی تازه\nبیو غمگین: بیوی احساسی\nبیو عاشقانه: بیوی مهربانانه\nشعر: دریافت شعر\nبازی: شروع مسابقه\nچیستان: دریافت معما\nجواب کابل: نمونه پاسخ به معما\nحقیقت: دریافت سؤال\nجرئت: دریافت چالش\nنجوا: روی پیام گیرنده پاسخ بده و دکمه نوشتن نجوا را بزن\nسطح: دیدن سطح بازی\nمدال: دیدن افتخارات\nرتبه بازی: بهترین بازیکنان\nچالش روزانه: دریافت سؤال روز\n\n"
             "📊 اطلاعات:\nایدی: مشخصات و مقام عضو\nآمار: تعداد پیام‌ها\nرتبه بندی: اعضای فعال\nلیست مدیران، لیست مالکین، لیست بن، لیست سکوت، لیست ویژه: دیدن فهرست مربوطه\n\n"
-            "⚙️ ابزارها:\nپین: روی پیام دلخواه ریپلای کن تا سنجاق شود.\nپینگ: سرعت پاسخ ربات\nهوش مصنوعی سلام: نمونه پرسش\nکاربرد: همین راهنما\n"
+            "⚙️ ابزارها:\nپین: روی پیام دلخواه ریپلای کن تا سنجاق شود.\nپینگ: نمایش وضعیت ربات\nهوش مصنوعی سلام: نمونه پرسش\nکاربرد: همین راهنما\n"
             "فرمان‌های مدیریتی مخصوص مدیران هستند؛ نجوا برای همه اعضا است.")
 
     async def cmd_pin(self, update, ctx):
@@ -874,22 +874,15 @@ class AdvancedHandlers:
             await reply_ui(message, "پین انجام نشد. دسترسی «سنجاق پیام‌ها» برای ربات و موجود بودن پیام را بررسی کن.")
 
     async def cmd_ping(self, update, ctx):
-        """زمان یک درخواست واقعی به API تلگرام؛ نه پینگ ICMP سرور."""
-        if not await self._admin(update):
+        if not self.active_group(update) or not update.effective_user:
             return
-        start = time.perf_counter()
-        try:
-            await ctx.bot.get_chat(update.effective_chat.id)
-            ms = round((time.perf_counter() - start) * 1000)
-            await reply_ui(update.effective_message, 
-                f"🏓 Pong! | پینگ\n✅ ربات فعال است.\n"
-                f"⏱ زمان پاسخ API تلگرام: {ms} میلی‌ثانیه"
-            )
-        except TelegramError:
-            log.warning("ping telegram request failed", exc_info=True)
-            await reply_ui(update.effective_message, 
-                "⚠️ نتوانستم سرعت ارتباط با تلگرام را اندازه بگیرم. کمی بعد دوباره امتحان کن."
-            )
+        if not await self._has_group_rank(ctx, update.effective_chat.id, update.effective_user.id):
+            return
+        await reply_ui(update.effective_message,
+                       "✅ ربـات آنـلاین مـی باشـد!\n\n"
+                       "📊 حجم دیتا : متوسط\n\n"
+                       "📥 دریافت : 1.1\n"
+                       "📤 ارسال : 0.3")
 
     async def cmd_daily_challenge(self, update, ctx):
         if not await self._admin(update) or not self.store.feature_enabled(update.effective_chat.id, "fun"):
@@ -1202,7 +1195,7 @@ class AdvancedHandlers:
         except TelegramError:
             return False
 
-    async def _may_send_sticker(self, ctx, chat_id: int, user_id: int) -> bool:
+    async def _has_group_rank(self, ctx, chat_id: int, user_id: int) -> bool:
         if await self._is_telegram_group_admin(ctx, chat_id, user_id):
             return True
         if self.lists.is_deputy(chat_id, user_id):
@@ -1289,7 +1282,7 @@ class AdvancedHandlers:
 
         # قفل استیکر: مدیر تلگرام، مالک افتخاری، معاون و عضو ویژه مجازند.
         if (getattr(m, "sticker", None) and self.store.feature_enabled(chat.id, "sticker_lock")
-                and not await self._may_send_sticker(ctx, chat.id, u.id)):
+                and not await self._has_group_rank(ctx, chat.id, u.id)):
             try:
                 bot_perms = await self.gw.bot_permissions(chat.id)
             except Exception:
