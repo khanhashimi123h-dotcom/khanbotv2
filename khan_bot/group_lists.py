@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 import logging
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
 from .message_style import reply_ui
 
@@ -45,8 +46,48 @@ class GroupLists:
         name = " ".join(name.split())[:55]
         return f"{name} — {user_id}"
 
-    async def admins(self, update, ctx):
-        chat_id = update.effective_chat.id
+    async def can_view_role_buttons(self, ctx, cid, uid):
+        try:
+            member = await ctx.bot.get_chat_member(cid, uid)
+        except TelegramError:
+            return False
+        return member.status in ("creator", "owner") or (
+            member.status == "administrator" and (self.is_deputy(cid, uid) or bool(self.db.one(
+                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (cid, uid)))))
+
+    async def duplicate_role(self, update, ctx, user, role):
+        cid, uid = update.effective_chat.id, update.effective_user.id
+        notice = f"⑉ کاربر {' '.join(user.full_name.split())} در لیست {role} وجود دارد !"
+        await reply_ui(update.effective_message, notice)
+        if not await self.can_view_role_buttons(ctx, cid, uid):
+            return
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("لیست مدیران", callback_data=f"roster:admins:{cid}"),
+            InlineKeyboardButton("لیست مالکین", callback_data=f"roster:owners:{cid}"),
+        ]])
+        try:
+            await ctx.bot.send_message(uid, notice, reply_markup=keyboard, protect_content=True)
+        except TelegramError:
+            await reply_ui(update.effective_message, "برای دریافت دکمه‌ها، چت خصوصی ربات را باز کن، Start بزن و دستور را دوباره بفرست.")
+
+    async def private_roster(self, update, ctx):
+        q = update.callback_query
+        parts = (q.data or "").split(":")
+        if (not q.message or q.message.chat.type != "private" or q.message.chat.id != q.from_user.id
+                or len(parts) != 3 or parts[1] not in ("admins", "owners")
+                or not parts[2].startswith("-") or not parts[2][1:].isdigit()):
+            await q.answer()
+            return
+        cid = int(parts[2])
+        if not await self.can_view_role_buttons(ctx, cid, q.from_user.id):
+            await q.answer("دسترسی به این فهرست را نداری.", show_alert=True)
+            return
+        await q.answer()
+        show = self.admins if parts[1] == "admins" else self.owners
+        await show(update, ctx, chat_id=cid)
+
+    async def admins(self, update, ctx, *, chat_id=None):
+        chat_id = chat_id or update.effective_chat.id
         try:
             admins = await ctx.bot.get_chat_administrators(chat_id)
         except TelegramError:
@@ -62,8 +103,8 @@ class GroupLists:
             lines.append(f"… و {len(admins)-65} مدیر دیگر")
         await reply_ui(update.effective_message, "\n".join(lines)[:4000])
 
-    async def owners(self, update, ctx):
-        chat_id = update.effective_chat.id
+    async def owners(self, update, ctx, *, chat_id=None):
+        chat_id = chat_id or update.effective_chat.id
         try:
             admins = await ctx.bot.get_chat_administrators(chat_id)
         except TelegramError:
@@ -190,9 +231,12 @@ class GroupLists:
             if target_member.status != "member" or getattr(target_member.user, "is_bot", False):
                 await reply_ui(update.effective_message, "⚠️ مقام ویژه فقط برای عضو عادی غیرربات است.")
                 return
-            self.db.execute("INSERT INTO group_special_members(chat_id,user_id,by_user,updated_at) VALUES(?,?,?,?) "
-                            "ON CONFLICT(chat_id,user_id) DO UPDATE SET by_user=excluded.by_user,updated_at=excluded.updated_at",
+            inserted = self.db.execute("INSERT INTO group_special_members(chat_id,user_id,by_user,updated_at) VALUES(?,?,?,?) "
+                            "ON CONFLICT(chat_id,user_id) DO NOTHING",
                             (cid, target, update.effective_user.id, int(time.time())))
+            if not inserted.rowcount:
+                await self.duplicate_role(update, ctx, target_member.user, "ویژه")
+                return
             msg = "⭐ عضو به لیست ویژه اضافه شد."
         else:
             self.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (cid, target))

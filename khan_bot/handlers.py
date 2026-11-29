@@ -479,6 +479,9 @@ class Handlers:
     async def on_callback(self, update: Update, ctx):
         q = update.callback_query
         data, u, msg = q.data or "", q.from_user, q.message
+        if data.startswith("roster:"):
+            await self.advanced.lists.private_roster(update, ctx)
+            return
         if data.startswith("invite:"):
             await self.advanced.invite_callback(update, ctx)
             return

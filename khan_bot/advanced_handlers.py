@@ -38,7 +38,7 @@ GROUP_TEXT_ALIASES = {
     "invite_panel": ("لینک",),
     "ban": ("بن", "مسدود", "ban"),
     "unban": ("رفع بن", "آن بن", "انبن", "رفع مسدودیت", "unban"),
-    "promote": ("ادمین کن", "مدیر کن", "ترفیع", "promote"),
+    "promote": ("ادمین", "ادمین کن", "مدیر کن", "ترفیع", "promote"),
     "demote": ("عزل", "demote"),
     "owner": ("مالک", "owner"),
     "unowner": ("رفع مالک", "سلب مالک", "unowner", "remove owner"),
@@ -74,7 +74,7 @@ GROUP_TEXT_ALIASES = {
     "list_bans": ("لیست بن ها", "لیست بن‌ها", "لیست مسدودین", "لیست بن", "list bans", "list_bans"),
     "list_mutes": ("لیست سکوت ها", "لیست سکوت‌ها", "لیست میوت", "لیست سکوت", "list mutes", "list_mutes"),
     "list_special": ("لیست اعضای ویژه", "لیست ویژه ها", "لیست ویژه", "list special", "list_special"),
-    "special_add": ("ویژه کن", "special add", "special_add"),
+    "special_add": ("ویژه", "ویژه کن", "special add", "special_add"),
     "special_remove": ("رفع ویژه", "special remove", "special_remove"),
     "pin": ("پین", "pin"),
     "ping": ("پینگ", "پنگ", "ping"),
@@ -325,23 +325,20 @@ class AdvancedHandlers:
                 "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
             if not (creator or deputy or honorary_actor):
                 return
+            target = await self._target_id(m, ctx)
+            if not target:
+                await reply_ui(m, "روی پیام عضو ریپلای کن و «ترفیع» بنویس.")
+                return
+            member = await ctx.bot.get_chat_member(chat.id, target)
+            if member.status in ("creator", "owner", "administrator"):
+                await self.lists.duplicate_role(update, ctx, member.user, "مدیر")
+                return
             if not creator and not getattr(actor, "can_promote_members", False):
                 return
             bot_me = await ctx.bot.get_me()
             bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
             if bot_admin.status != "administrator" or not getattr(bot_admin, "can_promote_members", False):
                 await reply_ui(m, "⚠️ ربات باید ادمین باشد و مجوز «Add New Admins» داشته باشد.")
-                return
-            target = await self._target_id(m, ctx)
-            if not target:
-                await reply_ui(m, "روی پیام عضو ریپلای کن و «ترفیع» بنویس.")
-                return
-            if target in (caller.id, bot_me.id):
-                await reply_ui(m, "❌ نمی‌توانی خودت یا ربات را با این فرمان ترفیع بدهی.")
-                return
-            member = await ctx.bot.get_chat_member(chat.id, target)
-            if member.status in ("creator", "owner", "administrator"):
-                await reply_ui(m, "ℹ️ این شخص از قبل مدیر یا مالک گروه است.")
                 return
             if member.status != "member":
                 await reply_ui(m, "❌ این آیدی عضو عادی فعال گروه نیست؛ اول باید به گروه بپیوندد.")
@@ -549,10 +546,13 @@ class AdvancedHandlers:
             if not target:
                 await reply_ui(m, "روی پیام یکی از مدیران ریپلای کن و «مالک» بنویس. این فقط عنوان داخلی ربات است.")
                 return
+            target_member = await ctx.bot.get_chat_member(chat.id, target)
+            if target_member.status in ("creator", "owner"):
+                await self.lists.duplicate_role(update, ctx, target_member.user, "مالکین")
+                return
             if target == caller.id or self.lists.is_deputy(chat.id, target):
                 await reply_ui(m, "⛔ نمی‌توانی به خودت یا معاون عنوان مالک افتخاری بدهی.")
                 return
-            target_member = await ctx.bot.get_chat_member(chat.id, target)
             if target_member.status != "administrator":
                 await reply_ui(m, "⚠️ اول عضو را با «ترفیع» مدیر کن، سپس عنوان مالک افتخاری بده.")
                 return
@@ -560,12 +560,15 @@ class AdvancedHandlers:
                 await reply_ui(m, "⛔ نمی‌توانی ربات را مالک افتخاری کنی.")
                 return
             with self.store.db.tx():
-                self.store.db.execute(
+                inserted = self.store.db.execute(
                     "INSERT INTO group_honorary_roles(chat_id,user_id,title,assigned_by,updated_at) "
-                    "VALUES(?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
-                    "title=excluded.title,assigned_by=excluded.assigned_by,updated_at=excluded.updated_at",
+                    "VALUES(?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO NOTHING",
                     (chat.id, target, "مالک افتخاری", caller.id, int(time.time())))
-                self.store.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
+                if inserted.rowcount:
+                    self.store.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
+            if not inserted.rowcount:
+                await self.lists.duplicate_role(update, ctx, target_member.user, "مالکین")
+                return
             await reply_ui(m, f"✅ 🏵️ {target} مالک افتخاری ربات شد؛ مالک اصلی تلگرام تغییر نکرد.")
         except TelegramError:
             log.exception("honorary owner")
