@@ -367,7 +367,7 @@ class Handlers:
                     "name=excluded.name,username=excluded.username,last_seen=excluded.last_seen",
                     (chat.id, member.id, member.full_name[:80], member.username or "", now, now))
             # اعضای عادی همچنان برای ضداسپم بررسی و در آمار شمارش می‌شوند.
-            if await self.advanced.inspect(update):
+            if await self.advanced.inspect(update, ctx):
                 return
             command = norm(m.text or "")
             if command in ("آمار", "stats"):
