@@ -23,13 +23,13 @@ from .premium_emoji import custom_id, icon_for_button, replace_emoji_html
 from .text import norm
 
 log = logging.getLogger("khan_bot.group_extras")
-MAX_DELETE = 100
+MAX_DELETE = 10_000
 MAX_WHISPER_LEN = 160  # Telegram callback alerts allow up to 200 characters.
 WHISPER_SECONDS = 3600
 
 
 def parse_delete_count(text: str) -> int | None:
-    """None means a reply deletion, 1-100 means bulk deletion."""
+    """None means a reply deletion; a positive count requests that many recent messages."""
     normalized = norm(text).strip()
     parts = normalized.split()
     if parts and parts[0].lstrip("/").lower() in ("حذف", "delete", "purge", "del"):
@@ -60,8 +60,8 @@ class GroupExtras:
         db.execute("DELETE FROM group_recent_messages WHERE chat_id=? AND seen_at<?", (chat_id, now-48*3600))
         db.execute(
             "DELETE FROM group_recent_messages WHERE chat_id=? AND message_id NOT IN "
-            "(SELECT message_id FROM group_recent_messages WHERE chat_id=? ORDER BY message_id DESC LIMIT 500)",
-            (chat_id, chat_id),
+            "(SELECT message_id FROM group_recent_messages WHERE chat_id=? ORDER BY message_id DESC LIMIT ?)",
+            (chat_id, chat_id, MAX_DELETE),
         )
 
     async def _staff_delete_permission(self, update, ctx) -> bool:
@@ -91,7 +91,7 @@ class GroupExtras:
         m, chat = update.effective_message, update.effective_chat
         count = parse_delete_count(m.text or "")
         if count == -1:
-            await reply_ui(m, "روش استفاده: روی پیام ریپلای کن و «حذف» بنویس؛ یا «حذف ۱۲» برای ۱۲ پیام اخیر.")
+            await reply_ui(m, "روش استفاده: روی پیام ریپلای کن و «حذف» بنویس؛ یا «حذف N» برای تعداد دلخواه پیام‌های اخیر (تا ۱۰٬۰۰۰ پیام ثبت‌شده در این گروه).")
             return
         if count is None:
             target = getattr(getattr(m, "reply_to_message", None), "message_id", None)
@@ -112,13 +112,20 @@ class GroupExtras:
                 await reply_ui(m, "⚠️ هنوز پیام تازه‌ای برای حذف ثبت نشده است. ربات فقط پیام‌های دریافت‌شده پس از نصب را می‌شناسد.")
                 return
         success = 0
-        for mid in targets:
+        for start in range(0, len(targets), 100):
+            batch = targets[start:start + 100]
             try:
-                await ctx.bot.delete_message(chat_id=chat.id, message_id=mid)
-                self.store.db.execute("DELETE FROM group_recent_messages WHERE chat_id=? AND message_id=?", (chat.id, mid))
-                success += 1
+                await ctx.bot.delete_messages(chat_id=chat.id, message_ids=batch)
+                marks = ",".join("?" for _ in batch)
+                self.store.db.execute(
+                    f"DELETE FROM group_recent_messages WHERE chat_id=? AND message_id IN ({marks})",
+                    (chat.id, *batch),
+                )
+                success += len(batch)
             except TelegramError as err:
-                log.info("Cannot delete message %s in %s: %s", mid, chat.id, type(err).__name__)
+                log.info("Cannot delete message batch in %s: %s", chat.id, type(err).__name__)
+            if start + 100 < len(targets):
+                await asyncio.sleep(0.1)
         if success:
             try:
                 await ctx.bot.delete_message(chat_id=chat.id, message_id=m.message_id)
