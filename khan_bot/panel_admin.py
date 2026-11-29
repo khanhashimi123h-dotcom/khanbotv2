@@ -6,6 +6,7 @@ from .gateway import GatewayError
 from .panel_base import B, PanelError, PCtx, Reply, nav_row, paginate, to_int
 from .registry import PERM_LABELS, REG
 from .store import GLOBAL, RESET, MISSING, k_admin, k_enabled, k_setting
+from .store import Actor
 
 SRC = {"group": "تنظیم اختصاصی این گروه", "global": "تنظیم سراسری", "default": "پیش‌فرض ربات",
        "draft": "تغییر ذخیره‌نشدهٔ شما"}
@@ -33,6 +34,7 @@ class AdminMixin:
         if level == "owner":
             kb.insert(1, [B("🔐 درخواست دسترسی گروه‌ها", "p:access")])
             kb.insert(2, [B("🛡 مدیران ربات", "p:mgrs")])
+            kb.insert(3, [B("🎨 ایموجی‌های کارت آیدی", "p:pemoji")])
         kb.append([B("✖️ بستن", "p:close")])
         who = "صاحب ربات" if level == "owner" else "مدیر ربات"
         return Reply(f"👑 پنل مدیریت — {who}\n📊 {len(groups)} گروه فعال\nپیام‌ها، دکمه‌ها و متن‌های گروه را بدون کدنویسی تنظیم کنید:", kb)
@@ -47,6 +49,55 @@ class AdminMixin:
 
     async def c_noop(self, ctx: PCtx) -> Reply:
         return Reply(alert=" ")
+
+    # ------------------------------------------------------------ ایموجی‌های کارت آیدی
+    _PROFILE_EMOJIS = {
+        "name": ("نام کاربر", "🇩🇯"), "id": ("شناسه", "🔥"),
+        "today": ("فعالیت امروز", "⭐️"), "yesterday": ("فعالیت دیروز", "⭐️"),
+        "total": ("فعالیت کل", "💛"), "add_today": ("ادد امروز", "🩵"),
+        "add_total": ("ادد کل", "🌸"), "rank": ("رتبه", "🌱"),
+        "role": ("مقام", "🖤"), "nickname": ("لقب", "💜"), "info": ("یادداشت آمار", "ℹ️"),
+    }
+
+    async def c_pemoji(self, ctx: PCtx) -> Reply:
+        self._owner_only(ctx)
+        rows, keys = [], list(self._PROFILE_EMOJIS.items())
+        for start in range(0, len(keys), 2):
+            row = []
+            for key, (label, default) in keys[start:start + 2]:
+                value = self.store.get(None, f"profile_emoji.{key}", default)
+                row.append(B(f"{value} {label}", f"p:pes:{key}"))
+            rows.append(row)
+        rows.append([B("↩️ پنل اصلی", "p:main")])
+        return Reply("🎨 ایموجی‌های کارت آیدی\\nروی مورد دلخواه بزن و یک ایموجی تازه بفرست. تنظیم‌ها برای همهٔ گروه‌ها اعمال می‌شود.", rows)
+
+    async def c_pes(self, ctx: PCtx, key: str) -> Reply:
+        self._owner_only(ctx)
+        if key not in self._PROFILE_EMOJIS:
+            raise PanelError("این مورد شناخته نشد.")
+        ctx.st["await"] = "profile_emoji"
+        ctx.st["profile_emoji_key"] = key
+        label = self._PROFILE_EMOJIS[key][0]
+        return Reply(f"ایموجی تازه برای «{label}» را به‌تنهایی بفرست. برای لغو /cancel بفرست.")
+
+    async def i_profile_emoji(self, ctx: PCtx, text, photo, fwd_id) -> Reply:
+        key = ctx.st.pop("profile_emoji_key", "")
+        ctx.st.pop("await", None)
+        value = (text or "").strip()
+        import unicodedata
+        has_symbol = any(unicodedata.category(ch) in ("So", "Sk") for ch in value)
+        valid_chars = (not any(ch.isspace() or ch.isalpha() for ch in value)
+                       and (not any(ch.isdigit() for ch in value) or "\\u20e3" in value))
+        if key not in self._PROFILE_EMOJIS:
+            raise PanelError("مرحلهٔ تغییر ایموجی منقضی شده است؛ دوباره از پنل شروع کن.")
+        if not value or len(value) > 16 or not has_symbol or not valid_chars:
+            ctx.st["await"] = "profile_emoji"
+            ctx.st["profile_emoji_key"] = key
+            return Reply("لطفاً فقط یک ایموجی بفرست؛ متن یا چند کلمه پذیرفته نمی‌شود. برای لغو /cancel بفرست.")
+        label = self._PROFILE_EMOJIS[key][0]
+        self.store.apply_settings(GLOBAL, {f"profile_emoji.{key}": value}, ctx.user,
+                                  f"تغییر ایموجی کارت آیدی: {label}")
+        return await self.c_pemoji(ctx)
 
     # ------------------------------------------------------------ انتخاب گروه
     async def start_pick(self, ctx: PCtx, what: str, back: str, **extra) -> Reply:
