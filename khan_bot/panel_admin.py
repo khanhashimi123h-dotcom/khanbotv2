@@ -400,7 +400,7 @@ class AdminMixin:
             state = f"✅ دسترسی فعال تا {self.store.t(g.access_until)} است."
         else:
             state = "✅ این گروه دسترسی تأییدشده دارد."
-        kb = [[B("✅ اجازه می‌دهم؛ انتخاب مدت", f"p:aalow:{cid}")]]
+        kb = [[B("✅ اجازه می‌دهم؛ انتخاب مدت", f"p:aallow:{cid}")]]
         if g.access_status == "pending":
             kb.append([B("⛔ رد درخواست", f"p:adeny:{cid}")])
         elif g.access_status == "approved":
