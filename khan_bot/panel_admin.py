@@ -69,7 +69,7 @@ class AdminMixin:
                 row.append(B(f"{value} {label}", f"p:pes:{key}"))
             rows.append(row)
         rows.append([B("↩️ پنل اصلی", "p:main")])
-        return Reply("🎨 ایموجی‌های کارت آیدی\\nروی مورد دلخواه بزن و یک ایموجی تازه بفرست. تنظیم‌ها برای همهٔ گروه‌ها اعمال می‌شود.", rows)
+        return Reply("🎨 ایموجی‌های کارت آیدی\nروی مورد دلخواه بزن و یک ایموجی تازه بفرست. تنظیم‌ها برای همهٔ گروه‌ها اعمال می‌شود.", rows)
 
     async def c_pes(self, ctx: PCtx, key: str) -> Reply:
         self._owner_only(ctx)
