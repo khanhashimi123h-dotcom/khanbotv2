@@ -690,19 +690,21 @@ class AdvancedHandlers:
             rank = "👤 عضو عادی"
         else:
             rank = "نامشخص"
+        def pe(key, default):
+            return self.store.get(None, f"profile_emoji.{key}", default)
         text = (
-            f"┈┅━━⊷⊰ مشخصات کاربر ⊱⊶━━┅┈\n"
-            f"🇩🇯 نام: {name[:80]}\n"
-            f"🔥 شناسه: {target}\n\n"
-            f"⭐️ فعالیت امروز: {d['today']}\n"
-            f"⭐️ فعالیت دیروز: {d['yesterday']}\n"
-            f"💛 فعالیت کل: {d['total']}\n\n"
-            f"🩵 ادد امروز: {add_today}\n"
-            f"🌸 ادد کل: {add_total}\n\n"
-            f"🌱 رتبه: {rank_text}\n"
-            f"🖤 مقام: {rank}\n"
-            f"💜 لقب: {nickname['nickname'] if nickname else 'تعیین نشده'}\n\n"
-            "ℹ️ آمار ادد از زمان نصب این نسخه ثبت می‌شود."
+            "┈┅━━⊷⊰ مشخصات کاربر ⊱⊶━━┅┈\\n"
+            f"{pe('name', '🇩🇯')} نام: {name[:80]}\\n"
+            f"{pe('id', '🔥')} شناسه: {target}\\n\\n"
+            f"{pe('today', '⭐️')} فعالیت امروز: {d['today']}\\n"
+            f"{pe('yesterday', '⭐️')} فعالیت دیروز: {d['yesterday']}\\n"
+            f"{pe('total', '💛')} فعالیت کل: {d['total']}\\n\\n"
+            f"{pe('add_today', '🩵')} ادد امروز: {add_today}\\n"
+            f"{pe('add_total', '🌸')} ادد کل: {add_total}\\n\\n"
+            f"{pe('rank', '🌱')} رتبه: {rank_text}\\n"
+            f"{pe('role', '🖤')} مقام: {rank}\\n"
+            f"{pe('nickname', '💜')} لقب: {nickname['nickname'] if nickname else 'تعیین نشده'}\\n\\n"
+            f"{pe('info', 'ℹ️')} آمار ادد از زمان نصب این نسخه ثبت می‌شود."
         )
         from .premium_emoji import replace_emoji_html
         def profile_html(body):
