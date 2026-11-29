@@ -17,7 +17,7 @@ from .group_features import (GroupFun, SpamGuard, activity_stats, activity_top, 
                              activity_top_adds, activity_rank)
 from .group_lists import GroupLists
 from .group_extras import GroupExtras
-from .group_bios import next_bio, TOTAL_BIOS
+from .group_bios import next_bio, themed_bio, TOTAL_BIOS
 from .message_style import reply_ui, format_message, bold_ui
 from .premium_emoji import decorated_message
 from .store import Actor, MISSING, k_enabled
@@ -852,7 +852,7 @@ class AdvancedHandlers:
             "روش استفاده: فرمان را بدون علامت / بنویس. برای انتخاب یک عضو، روی پیام او پاسخ بده.\n\n"
             "👑 مقام‌ها:\nترفیع: مدیر کردن عضو\nعزل: برداشتن مدیریت\nمعاون: تعیین معاون توسط مالک اصلی\nرفع معاون: برداشتن معاون\nمالک: دادن مقام افتخاری\nرفع مالک: برداشتن مقام افتخاری\nویژه کن: ویژه کردن عضو\nرفع ویژه: برداشتن مقام ویژه\nلیست مقام‌ها: دیدن مقام‌ها\n\n"
             "🛡️ مدیریت:\nبن: مسدود کردن عضو\nرفع بن: آزاد کردن عضو\nسکوت ۱۰: سکوت برای ده دقیقه\nرفع سکوت: پایان سکوت\nحذف: حذف پیام انتخابی\nحذف ۱۲: حذف دوازده پیام اخیر\nقفل گروه: بستن چت\nرفع قفل: باز کردن چت\nباز کردن لینک: برداشتن قفل لینک\n\n"
-            "🎮 سرگرمی:\nبیو: دریافت بیو\nشعر: دریافت شعر\nبازی: شروع مسابقه\nچیستان: دریافت معما\nجواب کابل: نمونه پاسخ به معما\nحقیقت: دریافت سؤال\nجرئت: دریافت چالش\nنجوا: روی پیام گیرنده پاسخ بده و دکمه نوشتن نجوا را بزن\nسطح: دیدن سطح بازی\nمدال: دیدن افتخارات\nرتبه بازی: بهترین بازیکنان\nچالش روزانه: دریافت سؤال روز\n\n"
+            "🎮 سرگرمی:\nبیو: بیوی تازه\nبیو غمگین: بیوی احساسی\nبیو عاشقانه: بیوی مهربانانه\nشعر: دریافت شعر\nبازی: شروع مسابقه\nچیستان: دریافت معما\nجواب کابل: نمونه پاسخ به معما\nحقیقت: دریافت سؤال\nجرئت: دریافت چالش\nنجوا: روی پیام گیرنده پاسخ بده و دکمه نوشتن نجوا را بزن\nسطح: دیدن سطح بازی\nمدال: دیدن افتخارات\nرتبه بازی: بهترین بازیکنان\nچالش روزانه: دریافت سؤال روز\n\n"
             "📊 اطلاعات:\nایدی: مشخصات و مقام عضو\nآمار: تعداد پیام‌ها\nرتبه بندی: اعضای فعال\nلیست مدیران، لیست مالکین، لیست بن، لیست سکوت، لیست ویژه: دیدن فهرست مربوطه\n\n"
             "⚙️ ابزارها:\nپین: روی پیام دلخواه ریپلای کن تا سنجاق شود.\nپینگ: سرعت پاسخ ربات\nهوش مصنوعی سلام: نمونه پرسش\nکاربرد: همین راهنما\n"
             "فرمان‌های مدیریتی مخصوص مدیران هستند؛ نجوا برای همه اعضا است.")
@@ -1038,12 +1038,23 @@ class AdvancedHandlers:
             return
         if not self.store.feature_enabled(update.effective_chat.id, "fun"):
             return
-        text, _remaining = next_bio(self.store.db, update.effective_chat.id)
+        args = [norm(str(x)) for x in (getattr(ctx, "args", None) or [])]
+        mood_arg = args[0] if args else ""
+        if mood_arg in ("غمگین", "ناراحت", "sad"):
+            text, title = themed_bio("sad"), "بیو غمگین"
+        elif mood_arg in ("عاشقانه", "عاشق", "love", "romantic"):
+            text, title = themed_bio("love"), "بیو عاشقانه"
+        elif mood_arg:
+            await reply_ui(update.effective_message, "برای انتخاب بنویس: بیو غمگین یا بیو عاشقانه.")
+            return
+        else:
+            text, _remaining = next_bio(self.store.db, update.effective_chat.id)
+            title = "بیو جدید"
         if text is None:
             await reply_ui(update.effective_message,
-                "📜 همه بیوهای این گروه استفاده شده‌اند؛ برای جلوگیری از تکرار، بیوی قدیمی نمی‌فرستم.")
+                "📜 همه بیوهای معمولی این گروه استفاده شده‌اند؛ برای جلوگیری از تکرار، بیوی قدیمی نمی‌فرستم.")
             return
-        await reply_ui(update.effective_message, f"📝 بیو جدید\n\n{text}")
+        await reply_ui(update.effective_message, f"📝 {title}\n\n{text}")
     async def cmd_poem(self, update, ctx): await self._fun(update, ctx, "poem")
     async def cmd_truth(self, update, ctx): await self._fun(update, ctx, "truth")
     async def cmd_dare(self, update, ctx): await self._fun(update, ctx, "dare")
