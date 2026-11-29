@@ -200,8 +200,11 @@ REG.feature(Feature("custom_rules", "قانون‌های سفارشی", "اجر�
 # امکانات تازه: مدیران گروه می‌توانند از /group_settings نیز تغییر دهند.
 REG.feature(Feature("anti_spam", "ضد اسپم", "حذف پیام‌های خیلی سریع/تکراری؛ مدیران مستثنا", default_admin_edit=True,
                     settings=[SettingDef("max_messages", "حد پیام در ۱۰ ثانیه", 6, 3, 20)], needs=["delete"]))
-REG.feature(Feature("anti_link", "قفل لینک", "حذف لینک‌های ارسالی اعضای عادی", default_enabled=False,
-                    default_admin_edit=True, needs=["delete"]))
+REG.feature(Feature("anti_link", "قفل لینک", "فقط مدیران واقعی گروه لینک می‌فرستند؛ حذف لینک و بن در تخلف چهارم",
+                    default_enabled=True, default_admin_edit=False, needs=["delete", "restrict"]))
+REG.feature(Feature("sticker_lock", "قفل ارسال استیکر",
+                    "استیکر فقط برای مدیر، مالک، معاون و عضو ویژه مجاز است",
+                    default_enabled=True, default_admin_edit=False, needs=["delete"]))
 REG.feature(Feature("fun", "سرگرمی گروه", "لطیفه، بازی، شعر، چیستان و مسابقه", default_admin_edit=True))
 REG.feature(Feature("ai_chat", "هوش مصنوعی گروه", "پاسخ به /ai با کلید اختصاصی و محدودیت تعداد درخواست", default_enabled=False,
                     default_admin_edit=True))
