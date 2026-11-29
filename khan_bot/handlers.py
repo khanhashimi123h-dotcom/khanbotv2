@@ -393,7 +393,7 @@ class Handlers:
             if norm(text) in ("نجوا", "whisper"):
                 await self.advanced.extras.whisper_help(update, ctx)
                 return
-            if command in ("ایدی", "آیدی", "id", "profile", "پروفایل", "آیدی عددی"):
+            if command in ("آیدی کارت", "ایدی کارت", "کارت آیدی", "کارت ایدی", "ایدی", "آیدی", "id", "profile", "پروفایل", "آیدی عددی"):
                 await self.advanced.cmd_profile(update, ctx)
                 return
             if command and not command.startswith("/"):

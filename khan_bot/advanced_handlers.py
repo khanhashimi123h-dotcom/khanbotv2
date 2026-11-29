@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 from telegram import ChatPermissions, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.error import TelegramError
+from telegram.error import BadRequest, TelegramError
 
 from .config import _read_env_file
 from .group_features import (GroupFun, SpamGuard, activity_stats, activity_top, activity_details,
@@ -18,7 +18,7 @@ from .group_features import (GroupFun, SpamGuard, activity_stats, activity_top, 
 from .group_lists import GroupLists
 from .group_extras import GroupExtras
 from .group_bios import next_bio, themed_bio, TOTAL_BIOS
-from .message_style import reply_ui, format_message, bold_ui
+from .message_style import reply_ui, bold_ui
 from .premium_emoji import decorated_message
 from .store import Actor, MISSING, k_enabled
 from .text import has_link, norm
@@ -66,7 +66,7 @@ GROUP_TEXT_ALIASES = {
     "answer": ("جواب", "answer"),
     "stats": ("آمار", "stats"),
     "top": ("رتبه بندی", "برترین ها", "top", "ranking"),
-    "profile": ("ایدی", "آیدی", "آیدی عددی", "پروفایل", "id", "profile"),
+    "profile": ("آیدی کارت", "ایدی کارت", "کارت آیدی", "کارت ایدی", "ایدی", "آیدی", "آیدی عددی", "پروفایل", "id", "profile"),
     "advanced": ("راهنمای ربات", "کاربرد", "کابرد", "advanced", "commands", "instructions"),
     "ai": ("هوش مصنوعی", "ai"),
     "list_admins": ("لیست ادمین ها", "لیست ادمین‌ها", "لیست ادمین", "لیست مدیران", "list admins", "list_admins"),
@@ -667,11 +667,10 @@ class AdvancedHandlers:
         d = activity_details(self.store, chat.id, target)
         add_today, add_total = group_activity_user_stats(self.store, chat.id, target, "add")
         member_rank = activity_rank(self.store, chat.id, target)
-        rank_text = f"#{member_rank}" if member_rank else "—"
+        rank_text = str(member_rank) if member_rank else "—"
         name = user.full_name or d['name'] or str(target)
         nickname = self.store.db.one(
             "SELECT nickname FROM member_nicknames WHERE chat_id=? AND user_id=?", (chat.id, target))
-        username = "@" + user.username if user.username else "ندارد"
         honorary = self.store.db.one(
             "SELECT title FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
         try:
@@ -681,69 +680,51 @@ class AdvancedHandlers:
         special = self.store.db.one(
             "SELECT 1 FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
         if status in ("creator", "owner"):
-            rank = "👑 مالک اصلی"
+            rank = "مالک"
         elif self.lists.is_deputy(chat.id, target):
-            rank = "🔰 معاون"
+            rank = "معاون"
         elif honorary:
-            rank = "🏵️ مالک افتخاری"
+            rank = "مالک افتخاری"
         elif status == "administrator":
-            rank = "🛡️ مدیر"
+            rank = "مدیر"
         elif special:
-            rank = "⭐ ویژه"
+            rank = "ویژه"
         elif status == "member" or status == "restricted":
-            rank = "👤 عضو عادی"
+            rank = "عضو عادی"
         else:
             rank = "نامشخص"
         def pe(key, default):
             return self.store.get(None, f"profile_emoji.{key}", default)
         text = (
             "┈┅━━⊷⊰ مشخصات کاربر ⊱⊶━━┅┈\n"
-            f"{pe('name', '🇩🇯')} نام: {name[:80]}\n"
-            f"{pe('id', '🔥')} شناسه: {target}\n\n"
-            f"{pe('today', '⭐️')} فعالیت امروز: {d['today']}\n"
-            f"{pe('yesterday', '⭐️')} فعالیت دیروز: {d['yesterday']}\n"
-            f"{pe('total', '💛')} فعالیت کل: {d['total']}\n\n"
-            f"{pe('add_today', '🩵')} ادد امروز: {add_today}\n"
-            f"{pe('add_total', '🌸')} ادد کل: {add_total}\n\n"
-            f"{pe('rank', '🌱')} رتبه: {rank_text}\n"
-            f"{pe('role', '🖤')} مقام: {rank}\n"
-            f"{pe('nickname', '💜')} لقب: {nickname['nickname'] if nickname else 'تعیین نشده'}\n\n"
-            f"{pe('info', 'ℹ️')} آمار ادد از زمان نصب این نسخه ثبت می‌شود."
+            f"{pe('name', '🇩🇯')}نام : {name[:80]}\n"
+            f"{pe('id', '🔥')}شناسه : {target}\n\n"
+            f"{pe('today', '⭐️')}فعالیت امروز : {d['today']}\n"
+            f"{pe('yesterday', '⭐️')}فعالیت دیروز : {d['yesterday']}\n"
+            f"{pe('total', '💛')}فعالیت کل : {d['total']}\n\n"
+            f"{pe('add_today', '🩵')}ادد امروز : {add_today}\n"
+            f"{pe('add_total', '🌸')}ادد کل : {add_total}\n\n"
+            f"{pe('rank', '🌱')}رتبه : {rank_text}\n"
+            f"{pe('role', '🖤')}مقام : {rank}\n"
+            f"{pe('nickname', '💜')}لقب : {nickname['nickname'] if nickname else ''}"
         )
         from .premium_emoji import replace_emoji_html
-        def profile_html(body):
-            lines = []
-            for index, line in enumerate(body.splitlines()):
-                if index == 0:
-                    lines.append("<b>" + replace_emoji_html(line)[0] + "</b>")
-                elif ":" in line:
-                    label, value = line.split(":", 1)
-                    lines.append("<b>" + replace_emoji_html(label + ":")[0] + "</b>" +
-                                 replace_emoji_html(value)[0])
-                else:
-                    lines.append(replace_emoji_html(line)[0])
-            return "\n".join(lines)
+        card = "<b>" + replace_emoji_html(text)[0] + "</b>"
         copy_markup = InlineKeyboardMarkup([[
             InlineKeyboardButton("📋 کاپی آیدی", copy_text=CopyTextButton(str(target)))
         ]])
         try:
             photos = await ctx.bot.get_user_profile_photos(target, limit=1)
             if photos.total_count and photos.photos:
-                plain_caption = format_message(text)[:970]
-                caption = profile_html(plain_caption)
-                await m.reply_photo(
-                    photos.photos[0][0].file_id,
-                    caption=caption,
-                    parse_mode="HTML",
-                    reply_markup=copy_markup,
-                )
-            else:
-                await m.reply_text(profile_html(format_message(text)), parse_mode="HTML",
-                                   reply_markup=copy_markup)
+                await m.reply_photo(photos.photos[0][0].file_id, caption=card, parse_mode="HTML",
+                                    reply_markup=copy_markup)
+                return
         except TelegramError:
             log.info("profile photo unavailable for %s", target)
-            await m.reply_text(profile_html(format_message(text)), parse_mode="HTML",
-                               reply_markup=copy_markup)
+        try:
+            await m.reply_text(card, parse_mode="HTML", reply_markup=copy_markup)
+        except BadRequest:
+            await m.reply_text("<b>" + escape(text) + "</b>", parse_mode="HTML", reply_markup=copy_markup)
 
     async def cmd_lock(self, update, ctx):
         if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
