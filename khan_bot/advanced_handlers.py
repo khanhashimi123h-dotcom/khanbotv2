@@ -871,7 +871,7 @@ class AdvancedHandlers:
     async def cmd_daily_challenge(self, update, ctx):
         if not await self._admin(update) or not self.store.feature_enabled(update.effective_chat.id, "fun"):
             return
-        await reply_ui(update.effective_message, "🎯 چالش امروز\n" + self.fun.start(update.effective_chat.id, "quiz"))
+        await self.send_game_question(update, "quiz", "🎯 چالش امروز\n")
 
     async def cmd_level(self, update, ctx):
         if not await self._admin(update):
@@ -999,17 +999,37 @@ class AdvancedHandlers:
         if not self.store.feature_enabled(update.effective_chat.id, "fun"):
             return
         if key in ("riddle", "quiz"):
-            text = self.fun.start(update.effective_chat.id, key)
+            await self.send_game_question(update, key)
         else:
-            text = self.fun.plain_fun(key)
-        if key == "riddle":
-            chat_id = update.effective_chat.id
-            round_state = self.fun.open_questions[chat_id]
-            sent = await reply_ui(update.effective_message, text)
-            if self.fun.open_questions.get(chat_id) is round_state:
-                self.fun.riddle_messages[chat_id] = sent.message_id
+            await reply_ui(update.effective_message, self.fun.plain_fun(key))
+
+    async def send_game_question(self, update, kind, heading=""):
+        cid = update.effective_chat.id
+        text = self.fun.start(cid, kind)
+        state = self.fun.open_questions[cid]
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("سؤال بعدی ⏭", callback_data=f"next:{kind}")]])
+        sent = await reply_ui(update.effective_message, heading + text, reply_markup=keyboard, do_quote=False)
+        if self.fun.open_questions.get(cid) is state:
+            self.fun.next_buttons[cid] = (sent.message_id, kind)
+            if kind == "riddle":
+                self.fun.riddle_messages[cid] = sent.message_id
+
+    async def next_question(self, update, ctx):
+        q = update.callback_query
+        kind = q.data.partition(":")[2]
+        if not q.message or not self.active_group(update):
+            await q.answer()
             return
-        await reply_ui(update.effective_message, text)
+        cid = update.effective_chat.id
+        if not self.store.feature_enabled(cid, "fun"):
+            await q.answer("بازی در این گروه خاموش است.")
+            return
+        if self.fun.next_buttons.get(cid) != (q.message.message_id, kind):
+            await q.answer("از دکمهٔ آخرین سؤال بازی استفاده کن.")
+            return
+        del self.fun.next_buttons[cid]
+        await q.answer()
+        await self.send_game_question(update, kind)
 
     async def cmd_bio(self, update, ctx):
         if not await self._admin(update):
