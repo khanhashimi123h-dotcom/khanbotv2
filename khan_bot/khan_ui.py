@@ -12,7 +12,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 BUTTONS = {
     'join:menu': ('🔐 عضویت اجباری', 'SECURITY'),
     'kh:bio': ('📝 بیو', 'FUN'),
-    'kh:quiz': ('🎮 بازی', 'FUN'),
+    'kh:quiz': ('🎮 سرگرمی', 'FUN'),
     'kh:stats': ('📊 آمار من', 'STATS'),
     'kh:top': ('🏆 برترین‌ها', 'STATS'),
     'kh:instructions': ('📖 کاربرد فرمان‌ها', 'HELP'),
