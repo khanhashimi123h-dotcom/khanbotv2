@@ -159,7 +159,18 @@ CREATE TABLE IF NOT EXISTS group_link_strikes(
 );
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7), (8, SCHEMA_V8), (9, SCHEMA_V9), (10, SCHEMA_V10), (11, SCHEMA_V11), (12, SCHEMA_V12)]
+SCHEMA_V13 = """
+CREATE TABLE game_question_history(
+    chat_id INTEGER NOT NULL, question TEXT NOT NULL, shown_at INTEGER NOT NULL,
+    PRIMARY KEY(chat_id, question)
+);
+CREATE INDEX game_history_time ON game_question_history(shown_at);
+CREATE TABLE game_question_button(
+    chat_id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL, callback TEXT NOT NULL
+);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7), (8, SCHEMA_V8), (9, SCHEMA_V9), (10, SCHEMA_V10), (11, SCHEMA_V11), (12, SCHEMA_V12), (13, SCHEMA_V13)]
 
 
 class DB:

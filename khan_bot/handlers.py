@@ -518,7 +518,7 @@ class Handlers:
     async def on_callback(self, update: Update, ctx):
         q = update.callback_query
         data, u, msg = q.data or "", q.from_user, q.message
-        if data in ("next:quiz", "next:riddle"):
+        if data.startswith(("next:quiz", "next:riddle")):
             await self.advanced.next_question(update, ctx)
             return
         if data.startswith("join:"):

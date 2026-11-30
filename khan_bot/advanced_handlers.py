@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 from html import escape
 import time
 from datetime import datetime, timedelta, timezone
@@ -1005,18 +1006,32 @@ class AdvancedHandlers:
 
     async def send_game_question(self, update, kind, heading=""):
         cid = update.effective_chat.id
-        text = self.fun.start(cid, kind)
-        state = self.fun.open_questions[cid]
-        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("سؤال بعدی ⏭", callback_data=f"next:{kind}")]])
-        sent = await reply_ui(update.effective_message, heading + text, reply_markup=keyboard, do_quote=False)
-        if self.fun.open_questions.get(cid) is state:
-            self.fun.next_buttons[cid] = (sent.message_id, kind)
-            if kind == "riddle":
-                self.fun.riddle_messages[cid] = sent.message_id
+        q = update.callback_query
+        editing = q and (q.data or "").startswith("next:")
+        entry = self.fun.choose_question(cid, kind)
+        if not entry:
+            notice = "همهٔ سؤال‌های این بخش را در ۴۸ ساعت گذشته دیده‌اید. بعداً دوباره امتحان کن."
+            if editing:
+                await q.answer(notice, show_alert=True)
+            else:
+                await reply_ui(update.effective_message, notice)
+            return
+        prefix = "🧩 چیستان" if kind == "riddle" else "🏆 مسابقه"
+        hint = "روی همین پیام ریپلای کن و جوابت را بنویس." if kind == "riddle" else "برای پاسخ بنویس «جواب ...»."
+        text = f"{heading}{prefix}: {entry[0]}\n{hint}\n⏱ فرصت: ۵ دقیقه"
+        callback = f"next:{kind}:{secrets.token_hex(5)}"
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("سؤال بعدی ⏭", callback_data=callback)]])
+        if editing:
+            await q.answer()
+            await q.edit_message_text(bold_ui(text), parse_mode="HTML", reply_markup=keyboard)
+            message_id = q.message.message_id
+        else:
+            sent = await reply_ui(update.effective_message, text, reply_markup=keyboard, do_quote=False)
+            message_id = sent.message_id
+        self.fun.record_question(cid, kind, entry, message_id, callback)
 
     async def next_question(self, update, ctx):
         q = update.callback_query
-        kind = q.data.partition(":")[2]
         if not q.message or not self.active_group(update):
             await q.answer()
             return
@@ -1024,12 +1039,13 @@ class AdvancedHandlers:
         if not self.store.feature_enabled(cid, "fun"):
             await q.answer("بازی در این گروه خاموش است.")
             return
-        if self.fun.next_buttons.get(cid) != (q.message.message_id, kind):
-            await q.answer("از دکمهٔ آخرین سؤال بازی استفاده کن.")
+        button = self.store.db.one(
+            "SELECT 1 FROM game_question_button WHERE chat_id=? AND message_id=? AND callback=?",
+            (cid, q.message.message_id, q.data))
+        if not button:
+            await q.answer("این دکمه قدیمی است. از آخرین سؤال استفاده کن یا سرگرمی را دوباره شروع کن.")
             return
-        del self.fun.next_buttons[cid]
-        await q.answer()
-        await self.send_game_question(update, kind)
+        await self.send_game_question(update, q.data.split(":")[1])
 
     async def cmd_bio(self, update, ctx):
         if not await self._admin(update):

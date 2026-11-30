@@ -110,28 +110,33 @@ class GroupFun:
         self.store = store
         self.open_questions = {}
         self.riddle_messages = {}
-        self.question_decks = {}
-        self.next_buttons = {}
 
     def plain_fun(self, key: str) -> str:
         choices = {"joke": JOKES, "poem": POEMS, "truth": TRUTHS, "dare": DARES}
         return random.choice(choices[key])
 
-    def start(self, chat_id: int, kind: str):
-        key = (chat_id, kind)
-        deck = self.question_decks.setdefault(key, [])
-        if not deck:
-            deck.extend(RIDDLES if kind == "riddle" else QUESTIONS)
-            random.shuffle(deck)
-        question, answers, display = deck.pop()
-        self.next_buttons.pop(chat_id, None)
+    def choose_question(self, chat_id, kind):
+        cutoff = int(time.time()) - 48 * 3600
+        rows = self.store.db.all(
+            "SELECT question FROM game_question_history WHERE chat_id=? AND shown_at>?", (chat_id, cutoff))
+        seen = {row["question"] for row in rows}
+        bank = RIDDLES if kind == "riddle" else QUESTIONS
+        available = [entry for entry in bank if entry[0] not in seen]
+        return random.choice(available) if available else None
+
+    def record_question(self, chat_id, kind, entry, message_id, callback):
+        question, answers, display = entry
+        now = int(time.time())
+        db = self.store.db
+        with db.tx():
+            db.execute("DELETE FROM game_question_history WHERE shown_at<=?", (now - 48 * 3600,))
+            db.execute("INSERT OR REPLACE INTO game_question_history VALUES(?,?,?)", (chat_id, question, now))
+            db.execute("INSERT OR REPLACE INTO game_question_button VALUES(?,?,?)", (chat_id, message_id, callback))
         self.open_questions[chat_id] = (tuple(norm(a) for a in answers), display, time.monotonic() + 300)
         if kind == "riddle":
-            self.riddle_messages[chat_id] = None
-            return f"🧩 چیستان: {question}\nروی همین پیام ریپلای کن و جوابت را بنویس، یا بنویس «جواب ...».\n⏱ فرصت: ۵ دقیقه"
-        self.riddle_messages.pop(chat_id, None)
-        prefix = "🏆 مسابقه"
-        return f"{prefix}: {question}\nبرای جواب بنویس: جواب متن پاسخ\n⏱ فرصت: ۵ دقیقه"
+            self.riddle_messages[chat_id] = message_id
+        else:
+            self.riddle_messages.pop(chat_id, None)
 
     def answer(self, chat_id: int, user_id: int, name: str, raw: str) -> str:
         task = self.open_questions.get(chat_id)
