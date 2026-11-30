@@ -424,10 +424,10 @@ class Handlers:
                 await convert_reply(m, command)
                 return
             if command == "ربات":
-                second = ctx.chat_data.get("bot_call_second", False)
-                reply = "بفرما نفسم 💛" if second else "آنلاین هستم 🟢"
-                await reply_ui(m, reply, do_quote=True)
-                ctx.chat_data["bot_call_second"] = not second
+                replies = ("آنلاین هستم 🟢", "بفرما نفسم 💛", "بنال میدمال 😂")
+                index = ctx.chat_data.get("bot_call_index", 0)
+                await reply_ui(m, replies[index], do_quote=True)
+                ctx.chat_data["bot_call_index"] = (index + 1) % len(replies)
                 return
             if norm(text) in ("نجوا", "whisper"):
                 await self.advanced.extras.whisper_help(update, ctx)
