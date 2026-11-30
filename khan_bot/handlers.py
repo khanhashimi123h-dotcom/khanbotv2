@@ -14,6 +14,7 @@ from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, 
 from .advanced_handlers import AdvancedHandlers, parse_group_text
 from .member_shortcuts import handle_member_command
 from .membership_gate import MembershipGate
+from .admin_idle import AdminIdle
 from .media_convert import convert_reply
 from .group_features import record_activity, record_group_event, message_kinds
 from .message_style import reply_ui, format_message
@@ -88,6 +89,7 @@ def parse_basic_text(text: str):
 class Handlers:
     def __init__(self, store, auth, engine, panel: Panel, gpanel: GroupPanel, gw):
         self.store, self.auth, self.engine, self.panel, self.gpanel, self.gw = store, auth, engine, panel, gpanel, gw
+        self.admin_idle = AdminIdle(store)
         self.membership = MembershipGate(self)
         self.advanced = AdvancedHandlers(store, auth, gw)
         restore_pack(store.db)  # Keep the pack after Railway restarts.
@@ -309,6 +311,7 @@ class Handlers:
         if not self.group_ok(chat):
             await self._notify_pending_access(chat)
             return
+        self.admin_idle.activity(chat.id, u.id, int((m.edit_date or m.date).timestamp()))
         record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "",
                         timestamp=int(m.date.timestamp()) if m.date else None, kinds=message_kinds(m))
         self.advanced.extras.record(chat.id, m.message_id)
@@ -518,6 +521,8 @@ class Handlers:
     async def on_callback(self, update: Update, ctx):
         q = update.callback_query
         data, u, msg = q.data or "", q.from_user, q.message
+        if msg and msg.chat.type in ("group", "supergroup") and u:
+            self.admin_idle.activity(msg.chat.id, u.id, self.store.now())
         if data.startswith(("next:quiz", "next:riddle")):
             await self.advanced.next_question(update, ctx)
             return
