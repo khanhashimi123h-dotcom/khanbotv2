@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from html import escape
 
+from telegram import ReplyParameters
 from telegram.error import BadRequest, TelegramError
 
 from .premium_emoji import custom_id, replace_emoji_html
@@ -24,17 +25,38 @@ class Anniversaries:
             db.execute("UPDATE OR REPLACE group_birthdays SET chat_id=? WHERE chat_id=?", (new, old))
             return
         evidence = m if m.group_chat_created or m.supergroup_chat_created else m.reply_to_message
-        if (evidence and evidence.chat_id == m.chat_id and not evidence.forward_origin
+        self.record_creation(m.chat_id, evidence)
+
+    def record_creation(self, cid, evidence):
+        if (evidence and evidence.chat_id == cid and not evidence.forward_origin
                 and (evidence.group_chat_created or evidence.supergroup_chat_created)):
             birth = evidence.date.astimezone(self.zone).date().isoformat()
-            db.execute("INSERT OR IGNORE INTO group_birthdays(chat_id,born) VALUES(?,?)", (m.chat_id, birth))
+            self.store.db.execute("INSERT OR IGNORE INTO group_birthdays(chat_id,born) VALUES(?,?)", (cid, birth))
+
+    def known_date(self, cid):
+        row = self.store.db.one("SELECT born FROM group_birthdays WHERE chat_id=?", (cid,))
+        return f"تاریخ تأییدشدهٔ ساخت گروه (میلادی): {row['born']}" if row else None
 
     async def status(self, update, ctx):
         m = update.effective_message
-        row = self.store.db.one("SELECT born FROM group_birthdays WHERE chat_id=?", (m.chat_id,))
-        text = (f"تاریخ تأییدشدهٔ ساخت گروه (میلادی): {row['born']}" if row else
-                "برای تأیید تاریخ، روی پیام سیستمی ساخت همین گروه ریپلای کن و بنویس «تاریخ ساخت گروه».")
-        await m.reply_text(text)
+        known = self.known_date(m.chat_id)
+        if known:
+            await m.reply_text(known)
+            return
+        unavailable = "تاریخ دقیق ساخت این گروه از پیام آغازین قابل تأیید نیست."
+        try:
+            probe = await ctx.bot.send_message(
+                chat_id=m.chat_id, text="در حال بررسی تاریخ ساخت گروه…",
+                reply_parameters=ReplyParameters(message_id=1, allow_sending_without_reply=False),
+                disable_notification=True)
+        except BadRequest:
+            await m.reply_text(unavailable)
+            return
+        except TelegramError:
+            await m.reply_text("ارتباط با تلگرام برقرار نشد. کمی بعد دوباره امتحان کن.")
+            return
+        self.record_creation(m.chat_id, probe.reply_to_message)
+        await probe.edit_text(self.known_date(m.chat_id) or unavailable)
 
     async def check(self, ctx):
         today = datetime.fromtimestamp(self.store.now(), self.zone).date()
