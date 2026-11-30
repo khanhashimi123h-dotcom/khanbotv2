@@ -61,5 +61,6 @@ def guide_page(topic, uid):
         label, details = TOPICS[topic]
         body = f"{label}\n\n{details}"
         rows = [[button("↩️ برگشت به موضوع‌ها", "menu")]]
+    rows.append([button("✖️ بستن", "close")])
     return {"text": f"<b>{escape(body)}</b>", "parse_mode": "HTML",
             "reply_markup": InlineKeyboardMarkup(rows)}

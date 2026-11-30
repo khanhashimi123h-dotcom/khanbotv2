@@ -843,6 +843,14 @@ class AdvancedHandlers:
             await q.answer("این راهنما برای مدیری است که آن را باز کرده است.", show_alert=True)
             return
         topic = parts[2]
+        if topic == "close":
+            await q.answer()
+            try:
+                await q.message.delete()
+            except BadRequest as error:
+                if "message to delete not found" not in str(error).lower():
+                    await q.edit_message_text("راهنما بسته شد.", reply_markup=None)
+            return
         if topic != "menu" and topic not in TOPICS:
             await q.answer()
             return
