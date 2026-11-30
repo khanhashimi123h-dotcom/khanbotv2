@@ -409,6 +409,9 @@ class Handlers:
             if await self.advanced.inspect(update, ctx):
                 return
             command = norm(m.text or "")
+            if command in ("کاربرد", "کابرد"):
+                await self.advanced.cmd_advanced(update, ctx)
+                return
             if command in ("پینگ", "پنگ", "ping"):
                 await self.advanced.cmd_ping(update, ctx)
                 return
@@ -525,6 +528,9 @@ class Handlers:
             self.admin_idle.activity(msg.chat.id, u.id, self.store.now())
         if data.startswith(("next:quiz", "next:riddle")):
             await self.advanced.next_question(update, ctx)
+            return
+        if data.startswith("guide:"):
+            await self.advanced.guide_callback(update, ctx)
             return
         if data.startswith("join:"):
             await self.membership.callback(update, ctx)

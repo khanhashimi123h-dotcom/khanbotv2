@@ -17,6 +17,7 @@ from .group_features import (GroupFun, SpamGuard, activity_stats, activity_top, 
                              group_activity_total, group_activity_user_stats, group_activity_kinds,
                              activity_top_adds, activity_rank)
 from .group_lists import GroupLists
+from .admin_guide import TOPICS, guide_page
 from .group_extras import GroupExtras
 from .group_bios import next_bio, themed_bio, TOTAL_BIOS
 from .message_style import reply_ui, bold_ui
@@ -831,17 +832,26 @@ class AdvancedHandlers:
         await self._sticker_rule(update, False)
 
     async def cmd_advanced(self, update, ctx):
-        if not await self._admin(update):
+        if await self._admin(update):
+            await update.effective_message.reply_text(**guide_page("menu", update.effective_user.id))
+
+    async def guide_callback(self, update, ctx):
+        q = update.callback_query
+        parts = q.data.split(":")
+        if (len(parts) != 3 or parts[1] != str(q.from_user.id) or not q.message
+                or not await self._admin(update)):
+            await q.answer("این راهنما برای مدیری است که آن را باز کرده است.", show_alert=True)
             return
-        await reply_ui(update.effective_message,
-            "📖 راهنمای ساده ربات\n\n"
-            "روش استفاده: فرمان را بدون علامت / بنویس. برای انتخاب یک عضو، روی پیام او پاسخ بده.\n\n"
-            "👑 مقام‌ها:\nترفیع: مدیر کردن عضو\nعزل: برداشتن مدیریت\nمعاون: تعیین معاون توسط مالک اصلی\nرفع معاون: برداشتن معاون\nمالک: دادن مقام افتخاری\nرفع مالک: برداشتن مقام افتخاری\nویژه کن: ویژه کردن عضو\nرفع ویژه: برداشتن مقام ویژه\nلیست مقام‌ها: دیدن مقام‌ها\n\n"
-            "🛡️ مدیریت:\nبن: مسدود کردن عضو\nرفع بن: آزاد کردن عضو\nسکوت ۱۰: سکوت برای ده دقیقه\nرفع سکوت: پایان سکوت\nحذف: حذف پیام انتخابی\nحذف N: حذف تعداد دلخواه پیام‌های اخیر (تا ۱۰٬۰۰۰ پیام ثبت‌شده)\nقفل گروه: بستن چت\nقفل لینک: فقط مدیر واقعی لینک بفرستد؛ تخلف چهارم بن می‌شود\nاستیکر: فقط مدیر، مالک، معاون و عضو ویژه\nرفع قفل: باز کردن چت\n\n"
-            "🎮 سرگرمی:\nبیو: بیوی تازه\nبیو غمگین: بیوی احساسی\nبیو عاشقانه: بیوی مهربانانه\nشعر: دریافت شعر\nسرگرمی: شروع مسابقه\nچیستان: دریافت معما\nجواب کابل: نمونه پاسخ به معما\nحقیقت: دریافت سؤال\nجرئت: دریافت چالش\nنجوا: روی پیام گیرنده پاسخ بده و دکمه نوشتن نجوا را بزن\nسطح: دیدن سطح بازی\nمدال: دیدن افتخارات\nرتبه بازی: بهترین بازیکنان\nچالش روزانه: دریافت سؤال روز\n\n"
-            "📊 اطلاعات:\nایدی: مشخصات و مقام عضو\nآمار: تعداد پیام‌ها\nرتبه بندی: اعضای فعال\nلیست مدیران، لیست مالکین، لیست بن، لیست سکوت، لیست ویژه: دیدن فهرست مربوطه\n\n"
-            "⚙️ ابزارها:\nپین: روی پیام دلخواه ریپلای کن تا سنجاق شود.\nپینگ: نمایش وضعیت ربات\nهوش مصنوعی سلام: نمونه پرسش\nکاربرد: همین راهنما\n"
-            "فرمان‌های مدیریتی مخصوص مدیران هستند؛ نجوا برای همه اعضا است.")
+        topic = parts[2]
+        if topic != "menu" and topic not in TOPICS:
+            await q.answer()
+            return
+        await q.answer()
+        try:
+            await q.edit_message_text(**guide_page(topic, q.from_user.id))
+        except BadRequest as error:
+            if "message is not modified" not in str(error).lower():
+                raise
 
     async def cmd_pin(self, update, ctx):
         if not await self._admin(update):
