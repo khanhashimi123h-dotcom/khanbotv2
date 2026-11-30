@@ -13,6 +13,7 @@ from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, 
 
 from .advanced_handlers import AdvancedHandlers, parse_group_text
 from .member_shortcuts import handle_member_command
+from .membership_gate import MembershipGate
 from .media_convert import convert_reply
 from .group_features import record_activity, record_group_event, message_kinds
 from .message_style import reply_ui, format_message
@@ -87,6 +88,7 @@ def parse_basic_text(text: str):
 class Handlers:
     def __init__(self, store, auth, engine, panel: Panel, gpanel: GroupPanel, gw):
         self.store, self.auth, self.engine, self.panel, self.gpanel, self.gw = store, auth, engine, panel, gpanel, gw
+        self.membership = MembershipGate(self)
         self.advanced = AdvancedHandlers(store, auth, gw)
         restore_pack(store.db)  # Keep the pack after Railway restarts.
 
@@ -513,6 +515,9 @@ class Handlers:
     async def on_callback(self, update: Update, ctx):
         q = update.callback_query
         data, u, msg = q.data or "", q.from_user, q.message
+        if data.startswith("join:"):
+            await self.membership.callback(update, ctx)
+            return
         if data.startswith("roster:"):
             await self.advanced.lists.private_roster(update, ctx)
             return
@@ -593,6 +598,8 @@ class Handlers:
 
     # ---------------------------------------------------------------- ثبت
     def register(self, app: Application):
+        app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,
+                                       self.membership.check_message), group=-2)
         for name in BASIC_COMMANDS:
             handler = getattr(self, "cmd_" + name)
             app.add_handler(CommandHandler(name, handler if name == "id" else self.admin_command(handler)))

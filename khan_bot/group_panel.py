@@ -30,7 +30,7 @@ class GroupPanel:
             lines.append(note)
         if not feats:
             lines.append("صاحب ربات هنوز اجازهٔ تغییر هیچ قابلیتی را به مدیران گروه نداده است.")
-        kb = []
+        kb = [[B("🔐 عضویت اجباری", "join:menu")]]
         for f in feats:
             on = self.store.feature_enabled(chat_id, f.key)
             kb.append([B(f"{'✅' if on else '⛔'} {f.label}", f"g:{chat_id}:t:{f.key}")])
@@ -53,6 +53,8 @@ class GroupPanel:
             return Reply(alert="فقط مدیران همین گروه می‌توانند این را تغییر دهند.")
         cmd = parts[2] if len(parts) > 2 else ""
         actor = user
+        if cmd == "back":
+            return self.screen(cid)
         if cmd == "x":
             return Reply("بسته شد.")
         if cmd == "o":
