@@ -14,6 +14,7 @@ from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, 
 from .advanced_handlers import AdvancedHandlers, parse_group_text
 from .member_shortcuts import handle_member_command
 from .membership_gate import MembershipGate
+from .anniversaries import Anniversaries
 from .admin_idle import AdminIdle
 from .media_convert import convert_reply
 from .group_features import record_activity, record_group_event, message_kinds
@@ -89,6 +90,7 @@ def parse_basic_text(text: str):
 class Handlers:
     def __init__(self, store, auth, engine, panel: Panel, gpanel: GroupPanel, gw):
         self.store, self.auth, self.engine, self.panel, self.gpanel, self.gw = store, auth, engine, panel, gpanel, gw
+        self.anniversaries = Anniversaries(store)
         self.admin_idle = AdminIdle(store)
         self.membership = MembershipGate(self)
         self.advanced = AdvancedHandlers(store, auth, gw)
@@ -409,6 +411,9 @@ class Handlers:
             if await self.advanced.inspect(update, ctx):
                 return
             command = norm(m.text or "")
+            if command == "تاریخ ساخت گروه":
+                await self.anniversaries.status(update, ctx)
+                return
             if command in ("کاربرد", "کابرد"):
                 await self.advanced.cmd_advanced(update, ctx)
                 return
@@ -615,6 +620,8 @@ class Handlers:
 
     # ---------------------------------------------------------------- ثبت
     def register(self, app: Application):
+        app.add_handler(MessageHandler(filters.ChatType.GROUPS & (filters.StatusUpdate.ALL | filters.REPLY),
+                                       self.anniversaries.observe), group=-3)
         app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,
                                        self.membership.check_message), group=-2)
         for name in BASIC_COMMANDS:
