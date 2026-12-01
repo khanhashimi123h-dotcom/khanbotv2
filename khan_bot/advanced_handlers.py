@@ -173,24 +173,38 @@ class AdvancedHandlers:
             await q.answer()
             return
         cid = update.effective_chat.id
+        await q.answer()
+        if not await self._caller_permission(update, ctx, "can_invite_users"):
+            return
         try:
-            actor = await ctx.bot.get_chat_member(cid, q.from_user.id)
-            if actor.status not in ("creator", "owner") and not (actor.status == "administrator" and actor.can_invite_users):
-                await q.answer("مجوز دعوت اعضا لازم است.", show_alert=True)
-                return
-            await q.answer()
-            kind = parts[2]
+            bot_member = await ctx.bot.get_chat_member(cid, ctx.bot.id)
+        except TelegramError:
+            await reply_ui(q.message, "بررسی دسترسی ربات ممکن نشد. دوباره امتحان کن.")
+            return
+        if bot_member.status != "administrator" or not bot_member.can_invite_users:
+            await reply_ui(q.message, "ربات برای ساخت لینک به اجازهٔ «دعوت کاربران» نیاز دارد. در تنظیمات گروه ← مدیران، این اجازه را برای ربات روشن کن.")
+            return
+
+        kind = parts[2]
+        try:
             link = await ctx.bot.create_chat_invite_link(cid, member_limit=1 if kind == "single" else None)
-            label = "🔑 لینک با ظرفیت یک عضو" if kind == "single" else "🔗 لینک دعوت بدون تاریخ انقضا"
-            body = f"{label}\n{link.invite_link}"
-            if kind == "photo":
+        except TelegramError as error:
+            log.warning("Invite link creation failed for %s (%s): %s", cid, kind, type(error).__name__)
+            await reply_ui(q.message, "تلگرام ساخت لینک را تأیید نکرد. کمی بعد دوباره امتحان کن.")
+            return
+        label = "🔑 لینک با ظرفیت یک عضو" if kind == "single" else "🔗 لینک دعوت بدون تاریخ انقضا"
+        body = f"{label}\n{link.invite_link}"
+        if kind == "photo":
+            try:
                 chat = await ctx.bot.get_chat(cid)
                 if chat.photo:
-                    await ctx.bot.send_photo(cid, chat.photo.big_file_id, caption=body)
+                    file = await ctx.bot.get_file(chat.photo.big_file_id)
+                    photo = bytes(await file.download_as_bytearray())
+                    await q.message.reply_photo(photo, caption=body)
                     return
-            await reply_ui(q.message, body)
-        except TelegramError:
-            await reply_ui(q.message, "⚠️ ساخت لینک انجام نشد؛ مجوز دعوت اعضا برای ربات را بررسی کنید.")
+            except TelegramError as error:
+                log.info("Invite photo unavailable in %s: %s", cid, type(error).__name__)
+        await q.message.reply_text(body)
 
     async def _caller_permission(self, update, ctx, name: str) -> bool:
         """عضویت مدیریتی کافی نیست؛ حق همان اقدام هم باید وجود داشته باشد."""
