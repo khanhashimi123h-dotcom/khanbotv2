@@ -26,9 +26,9 @@ class GroupPanel:
 
     def home(self, cid: int) -> Reply:
         return Reply("**┈┅━━⊷⊰ پنل ربات ⊱⊶━━┅┈**\n\n✍دکمه مورد نظر را انتخاب کنید :", [
-            [B("🛡 مدیریت", f"g:{cid}:manage"), B("⚙️ تنظیمات", f"g:{cid}:settings")],
-            [B("💬 پشتیبانی", f"g:{cid}:support"), B("📖 راهنما", f"g:{cid}:help")],
-            [B("❌ بستن پنل", f"g:{cid}:x")],
+            [B("🛡 مدیریت", f"g:{cid}:manage", style="success"), B("⚙️ تنظیمات", f"g:{cid}:settings", style="danger")],
+            [B("💬 پشتیبانی", f"g:{cid}:support", style="success"), B("📖 راهنما", f"g:{cid}:help", style="danger")],
+            [B("❌ بستن پنل", f"g:{cid}:x", style="primary")],
         ])
 
     def screen(self, chat_id: int, note: str = "") -> Reply:

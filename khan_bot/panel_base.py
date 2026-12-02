@@ -33,8 +33,11 @@ class PCtx:
     level: str     # owner | manager
 
 
-def B(text: str, data: str) -> dict:
-    return {"text": text, "data": data}
+def B(text: str, data: str, *, style: str | None = None) -> dict:
+    button = {"text": text, "data": data}
+    if style:
+        button["style"] = style
+    return button
 
 
 def U(text: str, url: str) -> dict:

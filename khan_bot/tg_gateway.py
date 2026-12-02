@@ -37,6 +37,8 @@ def to_markup(rows: Optional[list]):
             kwargs = {"copy_text": CopyTextButton(str(b["copy_text"])[:256])}
         else:
             kwargs = {"callback_data": b["data"]}
+        if "style" in b:
+            kwargs["style"] = b["style"]
         raw_text = b["text"]
         label, emoji_kwargs = icon_for_button(raw_text, category(raw_text))
         custom = b.get("icon_custom_emoji_id", "")
