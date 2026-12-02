@@ -152,6 +152,8 @@ class Handlers:
             action = func.__name__.removeprefix("cmd_")
             if action in ROLE_COMMANDS and not valid_role_args(action, ctx.args or []):
                 return
+            if action == "start" and update.effective_chat and update.effective_chat.type == "private":
+                return await func(update, ctx)
             if await self.allowed_user(update):
                 return await func(update, ctx)
         return guarded

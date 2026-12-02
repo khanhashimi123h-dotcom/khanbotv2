@@ -10,7 +10,7 @@ from . import BOT_NAME
 from .gateway import DryGateway, Gateway, GatewayError
 from .perms import Auth
 from .registry import REG, ActionResult, Event, RESERVED_COMMANDS
-from .store import Rule, Store
+from .store import BUILTIN_MESSAGES, PRIVATE_START_TEXT, Rule, Store
 from .text import clip, norm, render
 
 log = logging.getLogger("khan_bot.engine")
@@ -159,7 +159,10 @@ class Engine:
         msg, _ = self.store.resolve_message(key, e.chat_id if e.chat_type == "group" else None)
         if not msg:
             return ActionResult(False, f"پیام «{key}» پیدا نشد")
-        text = render(msg.text, values or ctx.values)
+        template = msg.text
+        if key == "start" and e.chat_type == "private" and template == BUILTIN_MESSAGES["start"][1]:
+            template = PRIVATE_START_TEXT
+        text = render(template, values or ctx.values)
         return await self.deliver(ctx, text, msg.photo, build_buttons(msg), where, reply)
 
     # ----------------------------------------------------------- اجرا

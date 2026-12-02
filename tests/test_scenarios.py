@@ -33,6 +33,16 @@ class Base(unittest.IsolatedAsyncioTestCase):
 
 
 class TestScenarios(Base):
+    async def test_private_start_greets_each_sender_by_name(self):
+        for uid, name in ((21, "احمد"), (22, "حسنا")):
+            event = Event("message", uid, "private", "", uid, name, None, text="/start")
+            result = await self.engine.show_message("start", event)
+            self.assertTrue(result.ok)
+            body = self.gw.sent[-1]["text"]
+            self.assertEqual(body.splitlines()[0], f"🌟 درود دوست من، {name}!")
+            self.assertTrue(body.endswith("• همین حالا اقدام به خرید کن."))
+            self.assertFalse(self.gw.sent[-1]["buttons"])
+
     async def test_A_start_message_changes_without_restart(self):
         await self.cb("p:mk:start")
         await self.cb("p:et")
