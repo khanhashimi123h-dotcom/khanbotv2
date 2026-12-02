@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import time
 import logging
+from html import escape
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.error import TelegramError
+from telegram.error import BadRequest, TelegramError
 from .message_style import reply_ui
 
 log = logging.getLogger("khan_bot.group_lists")
@@ -16,6 +17,7 @@ log = logging.getLogger("khan_bot.group_lists")
 
 class GroupLists:
     def __init__(self, store):
+        self.store = store
         self.db = store.db
 
     def deputy_id(self, chat_id):
@@ -86,22 +88,71 @@ class GroupLists:
         show = self.admins if parts[1] == "admins" else self.owners
         await show(update, ctx, chat_id=cid)
 
+    async def admin_page(self, bot, cid, page):
+        members = sorted(await bot.get_chat_administrators(cid), key=lambda member: member.user.id)
+        total = len(members)
+        page = min(page, max(0, (total - 1) // 20))
+        start = page * 20
+        lines = [f"<b>⑉ لیست مدیران به تعداد {total} است :</b>", ""]
+        for member in members[start:start + 20]:
+            user = member.user
+            name = " ".join((user.full_name or "").split())[:80] or str(user.id)
+            lines.append(f"🅼 {user.id} • {escape(name)}")
+
+        def button(label, action):
+            return InlineKeyboardButton(label, callback_data=f"admins:{cid}:{action}")
+
+        nav = []
+        if page:
+            nav.append(button("قبلی", page - 1))
+        if start + 20 < total:
+            nav.append(button("بعدی", page + 1))
+        rows = [nav] if nav else []
+        rows.append([button("❌ بستن", "close")])
+        return {"text": "\n".join(lines), "parse_mode": "HTML", "reply_markup": InlineKeyboardMarkup(rows)}
+
     async def admins(self, update, ctx, *, chat_id=None):
-        chat_id = chat_id or update.effective_chat.id
+        cid = chat_id or update.effective_chat.id
         try:
-            admins = await ctx.bot.get_chat_administrators(chat_id)
+            page = await self.admin_page(ctx.bot, cid, 0)
         except TelegramError:
             await reply_ui(update.effective_message, "⚠️ گرفتن لیست مدیران از تلگرام ممکن نشد.")
             return
-        admins = sorted(admins, key=lambda a: a.status not in ("creator", "owner"))
-        lines = ["👮 لیست مدیران واقعی گروه:"]
-        for m in admins[:65]:
-            user = m.user
-            prefix = "👑 مالک اصلی" if m.status in ("creator", "owner") else "🛡️ مدیر"
-            lines.append(f"{prefix}: {' '.join(user.full_name.split())[:55]} — {user.id}")
-        if len(admins) > 65:
-            lines.append(f"… و {len(admins)-65} مدیر دیگر")
-        await reply_ui(update.effective_message, "\n".join(lines)[:4000])
+        sent = await update.effective_message.reply_text(**page)
+        self.store.bind_command_message(update.effective_chat.id, sent.message_id, update.effective_user.id)
+
+    async def admin_navigation(self, update, ctx, auth):
+        q = update.callback_query
+        parts = q.data.split(":")
+        msg = q.message
+        if not msg or len(parts) != 3 or not parts[1].startswith("-") or not parts[1][1:].isdigit():
+            await q.answer()
+            return
+        cid, action = int(parts[1]), parts[2]
+        if not self.store.owns_command_message(msg.chat.id, msg.message_id, q.from_user.id):
+            await q.answer("برای دیدن فهرست خودت «لیست مدیران» را بفرست.", show_alert=True)
+            return
+        if msg.chat.type == "private":
+            allowed = msg.chat.id == q.from_user.id and await self.can_view_role_buttons(ctx, cid, q.from_user.id)
+        else:
+            group = self.store.get_group(cid)
+            allowed = cid == msg.chat.id and group and group.active and await auth.is_group_staff(cid, q.from_user.id)
+        if not allowed:
+            await q.answer("دسترسی به این فهرست را نداری.", show_alert=True)
+            return
+        try:
+            if action == "close":
+                await msg.delete()
+            elif action.isascii() and action.isdigit():
+                await q.edit_message_text(**await self.admin_page(ctx.bot, cid, int(action)))
+        except BadRequest as err:
+            if not any(text in str(err).lower() for text in ("message is not modified", "message to delete not found")):
+                await q.answer("انجام نشد. دوباره امتحان کن.", show_alert=True)
+                return
+        except TelegramError:
+            await q.answer("انجام نشد. دوباره امتحان کن.", show_alert=True)
+            return
+        await q.answer()
 
     async def owners(self, update, ctx, *, chat_id=None):
         chat_id = chat_id or update.effective_chat.id

@@ -615,6 +615,9 @@ class Handlers:
         if data.startswith("join:"):
             await self.membership.callback(update, ctx)
             return
+        if data.startswith("admins:"):
+            await self.advanced.lists.admin_navigation(update, ctx, self.auth)
+            return
         if data.startswith("roster:"):
             await self.advanced.lists.private_roster(update, ctx)
             return

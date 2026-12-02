@@ -80,6 +80,41 @@ class TestScenarios(Base):
         self.assertEqual((await self.gp.callback(G1, admin, f"g:{G1}:back")).kb, panel.kb)
         self.assertFalse((await self.gp.callback(G1, admin, f"g:{G1}:x")).kb)
 
+    async def test_admin_list_paginates_and_only_requester_can_close(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import AsyncMock
+        from khan_bot.group_lists import GroupLists
+
+        lists = GroupLists(self.store)
+        chat = NS(id=G1, type="supergroup")
+        requested = NS(id=71)
+        self.gw.status[G1, 71] = "administrator"
+        self.gw.status[G1, 72] = "administrator"
+        msg = NS(chat=chat, message_id=100, delete=AsyncMock())
+        command = NS(reply_text=AsyncMock(return_value=msg))
+        members = [NS(user=NS(id=i, full_name="<علی>" if i == 21 else "")) for i in range(22, 0, -1)]
+        ctx = NS(bot=NS(get_chat_administrators=AsyncMock(return_value=members)))
+        await lists.admins(NS(effective_chat=chat, effective_message=command, effective_user=requested), ctx)
+        first = command.reply_text.await_args.kwargs
+        self.assertEqual(first["text"].count("🅼"), 20)
+        self.assertIn("به تعداد 22 است", first["text"])
+        self.assertIn("🅼 1 • 1", first["text"])
+        next_page = first["reply_markup"].inline_keyboard[0][0].callback_data
+        q = NS(data=next_page, message=msg, from_user=requested, answer=AsyncMock(), edit_message_text=AsyncMock())
+        update = NS(callback_query=q)
+        await lists.admin_navigation(update, ctx, self.auth)
+        last = q.edit_message_text.await_args.kwargs
+        self.assertEqual(last["text"].count("🅼"), 2)
+        self.assertIn("🅼 21 • &lt;علی&gt;", last["text"])
+        self.assertEqual(last["reply_markup"].inline_keyboard[0][0].text, "قبلی")
+        q.data = last["reply_markup"].inline_keyboard[-1][0].callback_data
+        q.from_user = NS(id=72)
+        await lists.admin_navigation(update, ctx, self.auth)
+        msg.delete.assert_not_awaited()
+        q.from_user = requested
+        await lists.admin_navigation(update, ctx, self.auth)
+        msg.delete.assert_awaited_once()
+
     async def test_private_start_greets_each_sender_by_name(self):
         for uid, name in ((21, "احمد"), (22, "حسنا")):
             event = Event("message", uid, "private", "", uid, name, None, text="/start")
