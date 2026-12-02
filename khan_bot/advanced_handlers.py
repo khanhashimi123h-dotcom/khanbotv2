@@ -181,7 +181,7 @@ class AdvancedHandlers:
             await reply_ui(q.message, "بررسی دسترسی ربات ممکن نشد. دوباره امتحان کن.")
             return
         if bot_member.status != "administrator" or not bot_member.can_invite_users:
-            await reply_ui(q.message, "ربات برای ساخت لینک به اجازهٔ «دعوت کاربران» نیاز دارد. در تنظیمات گروه ← مدیران، این اجازه را برای ربات روشن کن.")
+            await reply_ui(q.message, "ربات اجازهٔ ساخت لینک دعوت این گروه را ندارد.")
             return
 
         kind = parts[2]
@@ -213,9 +213,9 @@ class AdvancedHandlers:
                 return True
             if member.status == "administrator" and bool(getattr(member, name, False)):
                 return True
-            await reply_ui(update.effective_message, "⛔ مجوز این کار را نداری؛ مالک گروه باید دسترسی لازم را به تو بدهد.")
+            await reply_ui(update.effective_message, "⛔ مجوز این کار را نداری.")
         except TelegramError:
-            await reply_ui(update.effective_message, "⚠️ امکان بررسی مجوزهای تو نیست. اتصال تلگرام را بررسی کن.")
+            await reply_ui(update.effective_message, "⚠️ امکان بررسی مجوزهای تو نیست.")
         return False
 
     async def _needed(self, update, permission: str):
@@ -223,15 +223,15 @@ class AdvancedHandlers:
             p = await self.gw.bot_permissions(update.effective_chat.id)
             if not (p.can_restrict if permission == "restrict" else p.can_delete):
                 await reply_ui(update.effective_message, 
-                    "⚠️ ربات باید ادمین باشد و اجازهٔ «محدودکردن اعضا» داشته باشد."
+                    "⚠️ ربات اجازهٔ محدودکردن اعضا را ندارد."
                     if permission == "restrict" else
-                    "⚠️ ربات باید ادمین باشد و اجازهٔ «حذف پیام‌ها» داشته باشد."
+                    "⚠️ ربات اجازهٔ حذف پیام‌ها را ندارد."
                 )
                 return False
             return True
         except Exception:
             log.exception("بررسی دسترسی ربات")
-            await reply_ui(update.effective_message, "نتوانستم دسترسی‌های ربات را بررسی کنم. اتصال تلگرام را چک کن.")
+            await reply_ui(update.effective_message, "نتوانستم دسترسی‌های ربات را بررسی کنم.")
             return False
 
     async def cmd_ban(self, update, ctx):
@@ -256,7 +256,7 @@ class AdvancedHandlers:
             await reply_ui(m, f"✅ کاربر {target} بن شد.")
         except TelegramError as exc:
             log.warning("ban failed: %s", type(exc).__name__)
-            await reply_ui(m, "❌ بن انجام نشد. مجوزهای ربات، آیدی کاربر و اتصال تلگرام را بررسی کن.")
+            await reply_ui(m, "❌ بن انجام نشد.")
         except Exception:
             log.exception("ban")
             await reply_ui(m, "❌ اجرای فرمان بن با مشکل مواجه شد.")
@@ -276,7 +276,7 @@ class AdvancedHandlers:
             self.store.db.execute("DELETE FROM group_link_strikes WHERE chat_id=? AND user_id=?", (chat.id, target))
             await reply_ui(m, f"✅ رفع بن {target} انجام شد. برای بازگشت باید دوباره وارد گروه شود.")
         except TelegramError:
-            await reply_ui(m, "❌ رفع بن انجام نشد. آیدی و مجوزهای ربات را بررسی کن.")
+            await reply_ui(m, "❌ رفع بن انجام نشد.")
 
     async def _target_id(self, message, ctx):
         import re
@@ -327,7 +327,7 @@ class AdvancedHandlers:
             return
         m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
         if chat.type != "supergroup":
-            await reply_ui(m, "⚠️ ارتقای مدیر توسط ربات فقط در سوپرگروه تلگرام پشتیبانی می‌شود؛ ابتدا گروه را به Supergroup تبدیل کن.")
+            await reply_ui(m, "⚠️ ترفیع مدیر در این گروه ممکن نیست.")
             return
         try:
             actor = await ctx.bot.get_chat_member(chat.id, caller.id)
@@ -353,7 +353,7 @@ class AdvancedHandlers:
             bot_me = await ctx.bot.get_me()
             bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
             if bot_admin.status != "administrator" or not getattr(bot_admin, "can_promote_members", False):
-                await reply_ui(m, "⚠️ ربات باید ادمین باشد و مجوز «Add New Admins» داشته باشد.")
+                await reply_ui(m, "⚠️ ربات اجازهٔ ترفیع مدیر را ندارد.")
                 return
             if member.status != "member":
                 await reply_ui(m, "❌ این آیدی عضو عادی فعال گروه نیست؛ اول باید به گروه بپیوندد.")
@@ -371,10 +371,10 @@ class AdvancedHandlers:
                 can_manage_topics=False,
             )
             self.store.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
-            await reply_ui(m, f"✅ عضو {member.user.full_name} (آیدی {target}) به ادمین پایه ارتقا یافت.\nبرای دادن اختیارات بیشتر از تنظیمات مدیران گروه استفاده کن.")
+            await reply_ui(m, f"✅ عضو {member.user.full_name} (آیدی {target}) به ادمین پایه ارتقا یافت.")
         except TelegramError as exc:
             log.warning("promote failed: %s", exc)
-            await reply_ui(m, "❌ ارتقای ادمین انجام نشد. حق افزودن مدیران برای خودت و ربات، عضویت فرد و مجوزهای تلگرام را بررسی کن.")
+            await reply_ui(m, "❌ ارتقای ادمین انجام نشد.")
 
     async def cmd_demote(self, update, ctx):
         """عزل ادمین واقعی و حذف عنوان افتخاری مالک (نه مالک اصلی تلگرام)."""
@@ -382,7 +382,7 @@ class AdvancedHandlers:
             return
         m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
         if chat.type != "supergroup":
-            await reply_ui(m, "⚠️ برای عزل از طریق ربات، گروه باید Supergroup باشد.")
+            await reply_ui(m, "⚠️ عزل مدیر در این گروه ممکن نیست.")
             return
         target = await self._target_id(m, ctx)
         if not target:
@@ -422,13 +422,13 @@ class AdvancedHandlers:
                 await reply_ui(m, "ℹ️ این شخص ادمین یا مالک افتخاری نیست.")
                 return
             if member.status == "administrator" and getattr(member, "can_be_edited", True) is False:
-                await reply_ui(m, "⛔ تلگرام به این ربات اجازهٔ تغییر مقام این ادمین را نمی‌دهد. از تنظیمات گروه عزلش کن.")
+                await reply_ui(m, "⛔ تلگرام به این ربات اجازهٔ تغییر مقام این ادمین را نمی‌دهد.")
                 return
 
             if member.status == "administrator":
                 bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
                 if bot_admin.status != "administrator" or not getattr(bot_admin, "can_promote_members", False):
-                    await reply_ui(m, "⚠️ به ربات مجوز Add New Admins بده تا بتواند ادمین را عزل کند.")
+                    await reply_ui(m, "⚠️ ربات اجازهٔ عزل این مدیر را ندارد.")
                     return
                 # تلگرام برای عزل کامل، تمام مجوزهای مدیریت را False می‌خواهد.
                 await ctx.bot.promote_chat_member(
@@ -498,7 +498,7 @@ class AdvancedHandlers:
             await reply_ui(m, f"✅ 🔰 معاون گروه تعیین شد: {target}\nفقط مالک اصلی می‌تواند این مقام را لغو کند.")
         except TelegramError:
             log.exception("deputy assign telegram failure")
-            await reply_ui(m, "❌ وضعیت ادمین قابل بررسی نیست؛ اتصال تلگرام را بررسی کن.")
+            await reply_ui(m, "❌ وضعیت ادمین قابل بررسی نیست.")
 
     async def cmd_undeputy(self, update, ctx):
         if not await self._admin(update):
@@ -628,7 +628,7 @@ class AdvancedHandlers:
                                    expires_at=int(time.time()) + minutes * 60)
             await reply_ui(m, f"🔇 عضو {target} برای {minutes} دقیقه ساکت شد.")
         except TelegramError:
-            await reply_ui(m, "❌ سکوت انجام نشد. مجوزها و عضویت شخص را بررسی کن.")
+            await reply_ui(m, "❌ سکوت انجام نشد.")
 
     async def cmd_unmute(self, update, ctx):
         if (not await self._admin(update) or not await self._caller_permission(update, ctx, "can_restrict_members")
@@ -653,9 +653,9 @@ class AdvancedHandlers:
                 permissions=ChatPermissions(**{k: getattr(original, k, None) for k in PERMISSION_KEYS}),
                 use_independent_chat_permissions=True)
             self.lists.remove_action(cid, target, "mute")
-            await reply_ui(m, f"🔊 سکوت عضو {target} برداشته شد (بر اساس مجوزهای عمومی گروه).")
+            await reply_ui(m, f"🔊 سکوت عضو {target} برداشته شد.")
         except TelegramError:
-            await reply_ui(m, "❌ رفع سکوت انجام نشد؛ مجوزهای گروه را بررسی کن.")
+            await reply_ui(m, "❌ رفع سکوت انجام نشد.")
 
     async def cmd_profile(self, update, ctx):
         """Members can view their own card. Staff can also look up other members."""
@@ -775,7 +775,7 @@ class AdvancedHandlers:
             return
         saved = self.store.get(cid, "security.prior_perms", None)
         if not isinstance(saved, dict):
-            await reply_ui(m, "تنظیمات قبلی پیدا نشد؛ برای امنیت، مجوزها را خودکار تغییر ندادم.")
+            await reply_ui(m, "باز کردن گروه ممکن نشد.")
             return
         try:
             permissions = ChatPermissions(**{k: v for k, v in saved.items() if k in PERMISSION_KEYS})
@@ -785,7 +785,7 @@ class AdvancedHandlers:
             await reply_ui(m, "🔓 قفل برداشته شد و مجوزهای قبلی گروه بازگردانده شد.")
         except TelegramError:
             log.exception("group unlock failed")
-            await reply_ui(m, "❌ باز کردن گروه نشد؛ مجوزهای ادمین ربات را بررسی کن.")
+            await reply_ui(m, "❌ باز کردن گروه نشد.")
 
     async def _toggle(self, update, ctx, feature: str, label: str):
         if not await self._admin(update):
@@ -887,7 +887,7 @@ class AdvancedHandlers:
         try:
             await ctx.bot.pin_chat_message(chat_id=message.chat_id, message_id=target.message_id)
         except TelegramError:
-            await reply_ui(message, "پین انجام نشد. دسترسی «سنجاق پیام‌ها» برای ربات و موجود بودن پیام را بررسی کن.")
+            await reply_ui(message, "پین انجام نشد.")
 
     async def cmd_ping(self, update, ctx):
         if not self.active_group(update) or not update.effective_user:
@@ -1134,7 +1134,7 @@ class AdvancedHandlers:
             return
         m = update.effective_message
         if not self.store.feature_enabled(update.effective_chat.id, "ai_chat"):
-            await reply_ui(m, "هوش مصنوعی در این گروه خاموش است؛ مدیر می‌تواند از /group_settings روشن کند.")
+            await reply_ui(m, "هوش مصنوعی در این گروه خاموش است.")
             return
         args = list(getattr(ctx, "args", None) or [])
         if not args and norm(m.text or "").startswith("هوش مصنوعی "):
@@ -1147,13 +1147,13 @@ class AdvancedHandlers:
         key = (update.effective_chat.id, update.effective_user.id)
         group_key = ("group", update.effective_chat.id)
         if now - self.last_ai.get(key, -1000) < 25 or now - self.last_ai.get(group_key, -1000) < 10:
-            await reply_ui(m, "⏳ برای پرسش بعدی کمی فاصله بده تا هزینهٔ API زیاد نشود.")
+            await reply_ui(m, "⏳ کمی بعد پرسش بعدی‌ات را بفرست.")
             return
         vals = _read_env_file(".env")
         api_key = os.environ.get("AI_API_KEY") or vals.get("AI_API_KEY")
         model = os.environ.get("AI_MODEL") or vals.get("AI_MODEL", "gpt-4o-mini")
         if not api_key or api_key.lower().startswith("your_"):
-            await reply_ui(m, "کلید هوش مصنوعی تنظیم نیست. صاحب ربات باید کلید تازه را در .env ثبت کند.")
+            await reply_ui(m, "هوش مصنوعی فعلاً در دسترس نیست.")
             return
         self.last_ai[key] = now
         self.last_ai[group_key] = now
@@ -1168,7 +1168,7 @@ class AdvancedHandlers:
                           ]})
             if response.status_code != 200:
                 log.warning("AI status %d", response.status_code)
-                await reply_ui(m, "هوش مصنوعی فعلاً پاسخ نداد. اعتبار، تنظیمات کلید یا اتصال API را بررسی کن.")
+                await reply_ui(m, "هوش مصنوعی فعلاً پاسخ نداد.")
                 return
             answer = response.json()["choices"][0]["message"]["content"] or "پاسخی نرسید."
             await reply_ui(m, str(answer)[:3600])
@@ -1320,7 +1320,7 @@ class AdvancedHandlers:
                 else:
                     notice = f"⚠️ ارسال لینک ممنوع است؛ اخطار {strike}/3."
                 if not deleted:
-                    notice += " پیام پاک نشد؛ دسترسی «حذف پیام‌ها» را برای ربات روشن کنید."
+                    notice += " پیام پاک نشد."
                 try:
                     await ctx.bot.send_message(chat_id=chat.id, text=notice)
                 except TelegramError:
@@ -1346,7 +1346,7 @@ class AdvancedHandlers:
                     log.exception("unable to delete unauthorized sticker in %s", chat.id)
                     try:
                         await ctx.bot.send_message(chat_id=chat.id,
-                                                   text="⚠️ پاک‌کردن استیکر نامجاز انجام نشد؛ دسترسی حذف پیام‌ها را بررسی کنید.")
+                                                   text="⚠️ پاک‌کردن استیکر نامجاز انجام نشد.")
                     except TelegramError:
                         pass
             else:

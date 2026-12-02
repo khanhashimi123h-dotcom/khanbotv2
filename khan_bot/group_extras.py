@@ -77,11 +77,11 @@ class GroupExtras:
             can_user = owner or (person.status == "administrator" and bool(getattr(person, "can_delete_messages", False)))
             can_bot = botrole.status == "administrator" and bool(getattr(botrole, "can_delete_messages", False))
             if not can_user or not can_bot:
-                await reply_ui(m, "⛔ برای حذف پیام‌ها، هم مدیر و هم ربات باید مجوز Delete Messages داشته باشند.")
+                await reply_ui(m, "⛔ حذف این پیام برایت امکان ندارد.")
                 return False
             return True
         except TelegramError:
-            await reply_ui(m, "⚠️ مجوزهای حذف پیام قابل بررسی نیست؛ ارتباط تلگرام را بررسی کن.")
+            await reply_ui(m, "⚠️ فعلاً نمی‌توانم پیام را حذف کنم.")
             return False
 
     async def delete(self, update, ctx):
@@ -108,7 +108,7 @@ class GroupExtras:
             )
             targets = [r["message_id"] for r in rows]
             if not targets:
-                await reply_ui(m, "⚠️ هنوز پیام تازه‌ای برای حذف ثبت نشده است. ربات فقط پیام‌های دریافت‌شده پس از نصب را می‌شناسد.")
+                await reply_ui(m, "⚠️ هنوز پیام تازه‌ای برای حذف ثبت نشده است.")
                 return
         success = 0
         for start in range(0, len(targets), 100):
@@ -192,7 +192,7 @@ class GroupExtras:
             except TelegramError as exc:
                 log.warning("separate repeat stopped after %s/%s in group %s: %s",
                             sent, count, chat.id, type(exc).__name__)
-                await reply_ui(m, f"⚠️ ارسال بعد از {sent} پیام متوقف شد. اتصال و محدودیت‌های تلگرام را بررسی کن.")
+                await reply_ui(m, f"⚠️ ارسال بعد از {sent} پیام متوقف شد.")
                 break
             if i < count - 1:
                 await asyncio.sleep(1.5)
@@ -208,8 +208,7 @@ class GroupExtras:
         self.whisper_help_last[key] = now
         target = getattr(getattr(m, "reply_to_message", None), "from_user", None)
         if not target or target.is_bot:
-            await reply_ui(m, "🤫 برای نجوا، روی پیام گیرنده ریپلای کن و «نجوا» بنویس. سپس دکمه نوشتن نجوا را بزن.\n"
-                              "اول از BotFather گزینه /setinline را برای ربات فعال کن.")
+            await reply_ui(m, "🤫 روی پیام کسی که می‌خواهی به او نجوا بفرستی ریپلای کن و بنویس «نجوا».")
             return
         button = InlineKeyboardMarkup([[
             InlineKeyboardButton(

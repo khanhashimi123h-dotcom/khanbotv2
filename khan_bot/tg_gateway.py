@@ -49,7 +49,7 @@ def to_markup(rows: Optional[list]):
 def friendly(e: Exception) -> str:
     m = str(e).lower()
     if "not enough rights" in m or "chat_admin_required" in m or "need administrator" in m:
-        return "ربات در این گروه دسترسی لازم را ندارد (باید ادمین باشد و آن دسترسی را داشته باشد)."
+        return "ربات اجازهٔ این کار را در گروه ندارد."
     if "bot was blocked" in m:
         return "کاربر ربات را مسدود کرده است."
     if "can't initiate conversation" in m or "user is deactivated" in m:
@@ -60,7 +60,7 @@ def friendly(e: Exception) -> str:
         return "نمی‌توان مدیر یا مالک گروه را محدود کرد."
     if "chat not found" in m:
         return "گروه پیدا نشد (ربات از آن حذف شده است؟)."
-    return f"خطای تلگرام: {e}"
+    return "درخواست انجام نشد. کمی بعد دوباره امتحان کن."
 
 
 class TelegramGateway(Gateway):

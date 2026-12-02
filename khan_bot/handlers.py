@@ -152,7 +152,7 @@ class Handlers:
             if await self.allowed_user(update):
                 return await func(update, ctx)
             if update.effective_chat and update.effective_chat.type in ("group", "supergroup") and func.__name__.startswith("cmd_list_"):
-                await reply_ui(update.effective_message, "⚠️ فهرست فقط برای مدیر واقعی گروه فعال است. فعال بودن گروه و ادمین بودن ربات را بررسی کنید.")
+                await reply_ui(update.effective_message, "⚠️ فهرست فقط برای مدیر واقعی گروه فعال است.")
         return guarded
 
     # ---------------------------------------------------------------- فرمان‌ها
@@ -161,7 +161,7 @@ class Handlers:
         if chat.type not in ("private", "group", "supergroup"):
             return
         if chat.type != "private" and not self.group_ok(chat):
-            await reply_ui(update.effective_message, "⚠️ این گروه در تنظیمات ربات غیرفعال شده است.")
+            await reply_ui(update.effective_message, "⚠️ این گروه فعلاً غیرفعال است.")
             return
         res = await self.engine.show_message("start", self.event(update), reply=(chat.type != "private"))
         if not res.ok:
@@ -169,8 +169,7 @@ class Handlers:
             # پیام سفارشی ممکن است پاک/غیرفعال شده باشد؛ یک پاسخ پیش‌فرض بده.
             await reply_ui(update.effective_message, 
                 "🤖 سلام! برای محافظت و سرگرمی در گروه فعالیت می‌کنم.\n"
-                "برای فرمان‌های من /advanced را در گروه بفرست.\n"
-                "مدیر گروه می‌تواند /group_settings را باز کند."
+                "برای دیدن راهنما بنویس «کاربرد»."
             )
 
     async def cmd_panel(self, update: Update, ctx):
@@ -200,7 +199,7 @@ class Handlers:
             return
         if arg.lower() in ("خاموش", "حذف", "off", "remove"):
             clear_pack(self.store.db)
-            await reply_ui(m, "✅ پک ایموجی برداشته شد. تنظیمات قبلی ایموجی فعال‌اند.")
+            await reply_ui(m, "✅ پک ایموجی برداشته شد.")
             return
         try:
             name = parse_pack_name(arg)
@@ -214,9 +213,7 @@ class Handlers:
             await reply_ui(m, "⚠️ پک ایموجی پیدا نشد یا تلگرام پاسخ نداد. لینک پک را بررسی کن.")
             return
         save_pack(self.store.db, name, ids)
-        await reply_ui(m, f"✅ پک ایموجی «{name}» فعال شد.\n" 
-                        "ایموجی‌های آن به‌صورت خودکار میان پیام‌ها و دکمه‌های پشتیبانی‌شده تقسیم شدند."
-                        "\nنیازی به واردکردن شناسه در Railway نیست.")
+        await reply_ui(m, f"✅ پک ایموجی «{name}» فعال شد.")
 
     async def cmd_emojiid(self, update: Update, ctx):
         """Get actual Custom Emoji IDs by replying to a Premium emoji message."""
@@ -234,8 +231,7 @@ class Handlers:
         if not found:
             await reply_ui(m, "در پیام ریپلای‌شده ایموجی Premium پیدا نشد. یک ایموجی سفارشی واقعی بفرست.")
             return
-        await reply_ui(m, "شناسه‌های ایموجی Premium:\n" + "\n".join(found[:20]) +
-                       "\nآنها را در Variables سرور قرار بده؛ این شناسه‌ها محرمانه نیستند.")
+        await reply_ui(m, "شناسه‌های ایموجی Premium:\n" + "\n".join(found[:20]))
 
     async def cmd_id(self, update: Update, ctx):
         if update.effective_chat.type == "private":
@@ -346,7 +342,7 @@ class Handlers:
             await reply_ui(message, "بررسی مقام ربات ممکن نشد. دوباره امتحان کن.")
             return
         if member.status != "administrator":
-            await reply_ui(message, "اول در تنظیمات مدیران گروه، ربات را ادمین کن. سپس همین دستور را دوباره بفرست.")
+            await reply_ui(message, "ربات هنوز مدیر این گروه نیست.")
             return
         months = int(match.group(1))
         zone = timezone(timedelta(minutes=self.store.tz))
@@ -612,7 +608,7 @@ class Handlers:
         if isinstance(update, Update) and update.effective_message and update.effective_user:
             try:
                 if await self.allowed_user(update):
-                    await update.effective_message.reply_text("⚠️ اجرای فرمان با خطا مواجه شد. گزارش هاست را بررسی کنید.")
+                    await update.effective_message.reply_text("⚠️ فرمان انجام نشد. کمی بعد دوباره امتحان کن.")
             except Exception:
                 log.warning("Unable to send command error notice")
 

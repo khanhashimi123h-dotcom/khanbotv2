@@ -114,11 +114,11 @@ class MembershipGate:
                 return
             local = await ctx.bot.get_chat_member(cid, ctx.bot.id)
             if local.status != "administrator" or not local.can_delete_messages:
-                await reply_ui(message, "اول اجازهٔ حذف پیام‌ها را در این گروه به ربات بده.")
+                await reply_ui(message, "ربات اجازهٔ حذف پیام‌ها در این گروه را ندارد.")
                 return
             remote = await ctx.bot.get_chat_member(dest.id, ctx.bot.id)
             if remote.status != "administrator":
-                await reply_ui(message, "اول ربات را در مقصد عضویت ادمین کن.")
+                await reply_ui(message, "ربات نمی‌تواند عضویت در این مقصد را بررسی کند.")
                 return
             if dest.username:
                 url = f"https://t.me/{dest.username}"
@@ -129,7 +129,7 @@ class MembershipGate:
                     return
                 url = dest.invite_link
         except TelegramError:
-            await reply_ui(message, "مقصد قابل بررسی نیست. آیدی مقصد و دسترسی ربات را بررسی کن.")
+            await reply_ui(message, "مقصد پیدا نشد یا عضویت آن قابل بررسی نیست.")
             return
         self.store.apply_settings(str(cid), {KEY: {"id": dest.id, "title": dest.title, "url": url}},
                                   self.handlers.actor(user), "تنظیم عضویت اجباری")

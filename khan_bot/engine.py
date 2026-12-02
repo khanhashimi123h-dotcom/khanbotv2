@@ -220,9 +220,9 @@ class Engine:
             return await comp.func(a.get("params", {}), ctx.event, ctx)
         except GatewayError as ex:
             return ActionResult(False, str(ex))
-        except Exception as ex:   # نباید یک عمل خراب بقیه را از کار بیندازد
+        except Exception:   # نباید یک عمل خراب بقیه را از کار بیندازد
             log.exception("خطا در عمل %s", a["key"])
-            return ActionResult(False, f"خطای غیرمنتظره: {type(ex).__name__}")
+            return ActionResult(False, "فرمان انجام نشد.")
 
     # ----------------------------------------------------------- رفتارهای داخلی
     async def welcome(self, event: Event) -> Optional[ActionResult]:

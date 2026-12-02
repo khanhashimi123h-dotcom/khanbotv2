@@ -24,11 +24,11 @@ class GroupPanel:
 
     def screen(self, chat_id: int, note: str = "") -> Reply:
         feats = self._editable(chat_id)
-        lines = [f"⚙️ تنظیمات گروه «{self.store.group_title(chat_id)}»"]
+        lines = [f"⚙️ پنل گروه «{self.store.group_title(chat_id)}»"]
         if note:
             lines.append(note)
         if not feats:
-            lines.append("صاحب ربات هنوز اجازهٔ تغییر هیچ قابلیتی را به مدیران گروه نداده است.")
+            lines.append("یک گزینه را انتخاب کن.")
         kb = [[B("🔐 عضویت اجباری", "join:menu")]]
         for f in feats:
             on = self.store.feature_enabled(chat_id, f.key)
