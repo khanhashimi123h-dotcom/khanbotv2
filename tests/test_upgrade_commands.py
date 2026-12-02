@@ -22,6 +22,7 @@ except ImportError:
 from khan_bot.advanced_handlers import AdvancedHandlers
 from khan_bot.db import DB
 from khan_bot.group_features import record_activity
+from tests.fakes import OWNER_ACTOR
 from khan_bot.store import Store
 
 
@@ -31,6 +32,7 @@ def user(uid, name, *, username=None, is_bot=False):
 
 class FakeBot:
     def __init__(self):
+        self.id = 5
         self.people = {1: NS(status="creator", user=user(1, "مالک")),
                        2: NS(status="member", user=user(2, "حسین", username="hosein")),
                        4: NS(status="member", user=user(4, "کاربر عادی")),
@@ -53,13 +55,15 @@ class FakeBot:
 class FakeMessage:
     def __init__(self, text, reply_to=None):
         self.text = text
-        self.reply_to_message = NS(from_user=reply_to) if reply_to else None
+        self.reply_to_message = NS(from_user=reply_to, text=None, caption=None) if reply_to else None
         self.replies = []
 
-    async def reply_text(self, value, **kwargs):
+    async def reply_text(self, value=None, **kwargs):
+        value = kwargs.get("text", value)
         self.replies.append(value)
         if "reply_markup" in kwargs:
             self.menu = kwargs["reply_markup"]
+        return NS(message_id=len(self.replies))
 
     async def reply_photo(self, photo, caption):
         self.replies.append(caption)
@@ -75,6 +79,8 @@ class UpgradeCommandsTest(unittest.TestCase):
                 return self.bot.people[uid].status in ('creator', 'owner', 'administrator')
         self.handlers = AdvancedHandlers(self.store, FakeAuth(), NS())
         self.chat = NS(id=-111, type="supergroup", title="گروه آزمون")
+        self.store.upsert_group(self.chat.id, self.chat.title)
+        self.store.set_group_access(self.chat.id, "approved", OWNER_ACTOR, 30)
 
     def tearDown(self):
         self.db.close()
@@ -103,7 +109,7 @@ class UpgradeCommandsTest(unittest.TestCase):
         up = self.update("ادمین کن")
         asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
         self.assertEqual(self.bot.calls, [])
-        self.assertIn("اجازه", up.effective_message.replies[-1])
+        self.assertEqual(up.effective_message.replies, [])
 
     def test_persian_id_reports_target_data(self):
         record_activity(self.store, -111, 2, "حسین", "hosein")
@@ -112,9 +118,8 @@ class UpgradeCommandsTest(unittest.TestCase):
         self.assertTrue(done)
         reply = up.effective_message.replies[-1]
         self.assertIn("حسین", reply)
-        self.assertIn("@hosein", reply)
-        self.assertIn("آیدی عددی: 2", reply)
-        self.assertIn("مجموع پیام‌ها: 1", reply)
+        self.assertIn("شناسه : 2", reply)
+        self.assertIn("فعالیت کل : 1", reply)
 
     def test_non_admin_cannot_read_profile(self):
         up = self.update("آیدی", caller=4)

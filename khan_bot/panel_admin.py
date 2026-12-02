@@ -6,7 +6,6 @@ from .gateway import GatewayError
 from .panel_base import B, PanelError, PCtx, Reply, nav_row, paginate, to_int
 from .registry import PERM_LABELS, REG
 from .store import GLOBAL, RESET, MISSING, k_admin, k_enabled, k_setting
-from .store import Actor
 
 SRC = {"group": "تنظیم اختصاصی این گروه", "global": "تنظیم سراسری", "default": "پیش‌فرض ربات",
        "draft": "تغییر ذخیره‌نشدهٔ شما"}
@@ -300,7 +299,6 @@ class AdminMixin:
                 kb.append([B(f"{'⛔ خاموش' if what == 'en' and v else '✅ روشن'} کردن «{label}»" if what == "en"
                              else f"{'⛔ ممنوع' if v else '✅ مجاز'} کردن «{label}»", f"p:fT:{f.key}:{what}")])
             else:
-                sd = next(x for x in f.settings if x.key == what)
                 kb.append([B("➖", f"p:fN:{f.key}:{what}:-"), B(f"{label}: {v}", "p:noop"), B("➕", f"p:fN:{f.key}:{what}:+")])
             if group and src in ("group", "draft"):
                 gv = self.store.get(None, key, default)

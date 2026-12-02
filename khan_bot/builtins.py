@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .registry import (REG, ActionResult, Feature, Field, SettingDef, PERM_NEED_TEXT, ROLE_LABELS, STAFF_ROLES)
-from .text import clip, norm, safe_url, vars_hint, DEFAULT_VARS
+from .text import clip, norm, vars_hint, DEFAULT_VARS
 
 # ============================================================ رویدادها (چه وقت؟)
 @REG.trigger("member_join", "عضو تازه وارد گروه شود", where=("group",),

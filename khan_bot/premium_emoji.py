@@ -31,8 +31,11 @@ def set_runtime_pack(ids: dict[str, str]) -> None:
 
 
 _MATCH_IDS: dict[str, tuple[str, str]] = {}
+_MATCH_PATTERN: re.Pattern | None = None
+
 
 def register_emoji_pack(pack, *, append=False):
+    global _MATCH_PATTERN
     if getattr(pack, "sticker_type", "") != "custom_emoji":
         return
     if not append:
@@ -43,15 +46,17 @@ def register_emoji_pack(pack, *, append=False):
         if alt and eid and str(eid).isdecimal():
             _MATCH_IDS.setdefault(alt.replace("\ufe0f", ""), (str(eid), alt))
 
-def replace_emoji_html(raw):
-    if not enabled() or not _MATCH_IDS:
-        return escape(raw), False
     keys = sorted(_MATCH_IDS, key=len, reverse=True)
-    pattern = re.compile("|".join(re.escape(k).replace("\\ufe0f", "") + "\ufe0f?" for k in keys))
+    _MATCH_PATTERN = re.compile("|".join(re.escape(key) + "\ufe0f?" for key in keys)) if keys else None
+
+
+def replace_emoji_html(raw):
+    if not enabled() or _MATCH_PATTERN is None:
+        return escape(raw), False
     out = []
     pos = 0
     changed = False
-    for match in pattern.finditer(raw):
+    for match in _MATCH_PATTERN.finditer(raw):
         eid, alt = _MATCH_IDS[match.group().replace("\ufe0f", "")]
         out.append(escape(raw[pos:match.start()]))
         out.append(f'<tg-emoji emoji-id="{eid}">{escape(alt)}</tg-emoji>')
@@ -93,23 +98,6 @@ def custom_id(category: str = "GENERAL") -> str | None:
     return value if value.isdecimal() and int(value) > 0 else None
 
 
-def _premium_segment(raw: str) -> tuple[str, bool]:
-    """Escape message text and replace selected custom emoji without touching HTML."""
-    if not enabled() or not _MATCH_IDS:
-        return escape(raw), False
-    keys = sorted(_MATCH_IDS, key=len, reverse=True)
-    pattern = re.compile("|".join(re.escape(k) + "\\ufe0f?" for k in keys))
-    out, pos, changed = [], 0, False
-    for match in pattern.finditer(raw):
-        eid, alt = _MATCH_IDS[match.group().replace("\ufe0f", "")]
-        out.append(escape(raw[pos:match.start()]))
-        out.append(f'<tg-emoji emoji-id="{eid}">{escape(alt)}</tg-emoji>')
-        pos = match.end()
-        changed = True
-    out.append(escape(raw[pos:]))
-    return "".join(out), changed
-
-
 def decorated_message(text: str, *, category: str | None = None, parse_mode=None, entities=None):
     """Apply safe **bold** markers and selected Premium emoji to owner-authored text."""
     raw = str(text or "")
@@ -119,11 +107,11 @@ def decorated_message(text: str, *, category: str | None = None, parse_mode=None
     if bold:
         out, pos, changed = [], 0, True
         for match in bold:
-            plain, _ = _premium_segment(raw[pos:match.start()])
-            strong, _ = _premium_segment(match.group(1))
+            plain, _ = replace_emoji_html(raw[pos:match.start()])
+            strong, _ = replace_emoji_html(match.group(1))
             out.extend((plain, "<b>", strong, "</b>"))
             pos = match.end()
-        tail, _ = _premium_segment(raw[pos:])
+        tail, _ = replace_emoji_html(raw[pos:])
         out.append(tail)
         return "".join(out), {"parse_mode": "HTML"}
     converted, changed = replace_emoji_html(raw)

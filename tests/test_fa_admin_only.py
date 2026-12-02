@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 
 from tests.test_upgrade_commands import FakeBot, FakeMessage, user  # supplies telegram stub offline
 from khan_bot.advanced_handlers import AdvancedHandlers
-from khan_bot.db import DB
+from khan_bot.db import MIGRATIONS, DB
+from tests.fakes import OWNER_ACTOR
 from khan_bot.store import Store
-from khan_bot.perms import Auth
 
 
 class FAAdminOnlyTests(unittest.TestCase):
@@ -17,6 +17,8 @@ class FAAdminOnlyTests(unittest.TestCase):
         self.store = Store(self.db)
         self.bot = FakeBot()
         self.chat = NS(id=-44, title='گروه تست', type='supergroup')
+        self.store.upsert_group(self.chat.id, self.chat.title)
+        self.store.set_group_access(self.chat.id, "approved", OWNER_ACTOR, 30)
         self.bot.people[6] = NS(status='administrator', user=user(6, 'ادمین محدود'),
                                 can_restrict_members=False, can_promote_members=False)
         self.bot.people[7] = NS(status='administrator', user=user(7, 'ادمین مدیر'),
@@ -49,7 +51,7 @@ class FAAdminOnlyTests(unittest.TestCase):
 
     def update(self, command, caller=1, target=2):
         m = FakeMessage(command, reply_to=self.bot.people[target].user if target is not None else None)
-        return NS(effective_message=m, effective_chat=self.chat, effective_user=self.bot.people[caller].user)
+        return NS(callback_query=None, effective_message=m, effective_chat=self.chat, effective_user=self.bot.people[caller].user)
 
     def invoke(self, cmd, caller=1, target=2):
         up = self.update(cmd, caller, target)
@@ -116,8 +118,8 @@ class FAAdminOnlyTests(unittest.TestCase):
         self.assertIn('ارتقا یافت', m.replies[-1])
         self.assertEqual(self.bot.calls[-1]['user_id'], 2)
 
-    def test_fun_joke_game_admin_only(self):
-        for command in ('جوک', 'بازی'):
+    def test_fun_quiz_and_riddle_admin_only(self):
+        for command in ('سرگرمی', 'چیستان'):
             _, m = self.invoke(command)
             self.assertTrue(m.replies)
 
@@ -131,9 +133,9 @@ class FAAdminOnlyTests(unittest.TestCase):
         self.assertTrue(m.replies)
 
     def test_migration_keeps_existing_records(self):
-        self.db.execute('INSERT INTO groups(chat_id,title,active) VALUES(-44,?,1)', ('اصلی',))
-        self.assertEqual(self.db.version(), 4)
-        self.assertEqual(self.db.one('SELECT title FROM groups WHERE chat_id=-44')['title'], 'اصلی')
+        self.db.execute('INSERT INTO groups(chat_id,title,active) VALUES(-45,?,1)', ('اصلی',))
+        self.assertEqual(self.db.version(), MIGRATIONS[-1][0])
+        self.assertEqual(self.db.one('SELECT title FROM groups WHERE chat_id=-45')['title'], 'اصلی')
 
 
 if __name__ == '__main__':

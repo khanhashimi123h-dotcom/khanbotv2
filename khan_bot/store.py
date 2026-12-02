@@ -9,7 +9,7 @@ from typing import Optional
 
 from .db import DB
 from .registry import REG
-from .text import clip, fmt_time
+from .text import fmt_time
 
 MISSING = object()
 RESET = "__reset__"
@@ -115,14 +115,14 @@ class Store:
 
     def upsert_group(self, chat_id: int, title: str):
         with self.db.tx():
-            r = self.db.one("SELECT present,access_status,access_until FROM groups WHERE chat_id=?", (chat_id,))
+            r = self.db.one("SELECT title,present,access_status,access_until FROM groups WHERE chat_id=?", (chat_id,))
             if r:
                 expired = r["access_until"] is not None and int(r["access_until"]) <= self.now()
                 if not r["present"] and (r["access_status"] != "approved" or expired):
                     self.db.execute(
                         "UPDATE groups SET title=?,present=1,active=0,access_status='pending',"
                         "access_until=NULL,access_notified=0 WHERE chat_id=?", (title or "", chat_id))
-                else:
+                elif not r["present"] or r["title"] != (title or ""):
                     self.db.execute("UPDATE groups SET title=?,present=1 WHERE chat_id=?", (title or "", chat_id))
             else:
                 self.db.execute(

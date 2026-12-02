@@ -207,9 +207,6 @@ class GroupLists:
         except TelegramError:
             await reply_ui(update.effective_message, "⚠️ نتوانستم مالک گروه را بررسی کنم.")
             return
-        is_creator = actor.status in ("creator", "owner")
-        is_deputy = actor.status == "administrator" and self.is_deputy(
-            update.effective_chat.id, update.effective_user.id)
         if actor.status not in ("creator", "owner", "administrator"):
             return
         reply = getattr(update.effective_message, "reply_to_message", None)

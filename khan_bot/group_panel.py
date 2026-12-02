@@ -4,8 +4,7 @@ from __future__ import annotations
 from .engine import Engine
 from .panel_base import B, Reply
 from .registry import REG
-from .store import Actor, Store, k_admin, k_enabled, k_setting
-from .text import used_vars, vars_for
+from .store import Actor, Store, k_enabled, k_setting
 
 
 class GroupPanel:

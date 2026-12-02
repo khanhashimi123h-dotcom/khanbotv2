@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
 SCHEMA_V1 = """
 CREATE TABLE groups(
@@ -185,7 +184,11 @@ CREATE TABLE group_birthdays(
 );
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7), (8, SCHEMA_V8), (9, SCHEMA_V9), (10, SCHEMA_V10), (11, SCHEMA_V11), (12, SCHEMA_V12), (13, SCHEMA_V13), (14, SCHEMA_V14), (15, SCHEMA_V15)]
+SCHEMA_V16 = """
+CREATE INDEX IF NOT EXISTS ix_recent_seen ON group_recent_messages(chat_id, seen_at);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6), (7, SCHEMA_V7), (8, SCHEMA_V8), (9, SCHEMA_V9), (10, SCHEMA_V10), (11, SCHEMA_V11), (12, SCHEMA_V12), (13, SCHEMA_V13), (14, SCHEMA_V14), (15, SCHEMA_V15), (16, SCHEMA_V16)]
 
 
 class DB:
@@ -215,8 +218,8 @@ class DB:
         if self._depth:
             yield
             return
-        self._depth += 1
         self.conn.execute("BEGIN")
+        self._depth += 1
         try:
             yield
             self.conn.execute("COMMIT")
@@ -238,8 +241,8 @@ class DB:
         if not pending:
             return
         if current > 0 and self.path != ":memory:":
-            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            shutil.copyfile(self.path, f"{self.path}.backup-v{current}")  # پشتیبان پیش از تغییر ساختار
+            with closing(sqlite3.connect(f"{self.path}.backup-v{current}")) as backup:
+                self.conn.backup(backup)
         for v, sql in pending:
             try:
                 self.conn.executescript(f"BEGIN;\n{sql}\nPRAGMA user_version={v};\nCOMMIT;")

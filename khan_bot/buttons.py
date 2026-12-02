@@ -4,10 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from .engine import Engine, build_buttons
-from .gateway import GatewayError
+from .engine import Engine
 from .registry import Event
-from .text import render
 
 
 @dataclass

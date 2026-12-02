@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from telegram import ChatPermissions, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import ChatPermissions, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, TelegramError
 
 from .config import _read_env_file
@@ -19,10 +19,9 @@ from .group_features import (GroupFun, SpamGuard, activity_stats, activity_top, 
 from .group_lists import GroupLists
 from .admin_guide import TOPICS, guide_page
 from .group_extras import GroupExtras
-from .group_bios import next_bio, themed_bio, TOTAL_BIOS
+from .group_bios import next_bio, themed_bio
 from .message_style import reply_ui, bold_ui
-from .premium_emoji import decorated_message
-from .store import Actor, MISSING, k_enabled
+from .store import Actor, k_enabled
 from .text import has_link, norm
 
 log = logging.getLogger("khan_bot.advanced")
@@ -1305,7 +1304,6 @@ class AdvancedHandlers:
                         log.exception("unable to delete link in %s", chat.id)
 
                 banned = False
-                ban_failed = False
                 if strike > 3:
                     if bot_perms and bot_perms.can_restrict:
                         try:
@@ -1314,9 +1312,6 @@ class AdvancedHandlers:
                             banned = True
                         except TelegramError:
                             log.exception("unable to ban repeated link sender %s in %s", u.id, chat.id)
-                            ban_failed = True
-                    else:
-                        ban_failed = True
 
                 if banned:
                     notice = f"🚫 {u.full_name} برای فرستادن لینک در چهارمین بار از گروه بن شد."

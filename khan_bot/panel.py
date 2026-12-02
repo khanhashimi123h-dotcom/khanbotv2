@@ -7,7 +7,7 @@ from typing import Optional
 from .engine import Engine
 from .gateway import Gateway
 from .panel_admin import AdminMixin
-from .panel_base import B, PanelError, PCtx, Reply
+from .panel_base import PanelError, PCtx, Reply
 from .panel_msgs import MsgMixin
 from .panel_rules import RulesMixin
 from .store import Actor

@@ -22,6 +22,8 @@ class Base(unittest.IsolatedAsyncioTestCase):
         self.gp = GroupPanel(self.store, self.engine)
         self.store.upsert_group(G1, "گروه اول")
         self.store.upsert_group(G2, "گروه دوم")
+        for cid in (G1, G2):
+            self.store.set_group_access(cid, "approved", OWNER_ACTOR, 30)
 
     async def cb(self, data, uid=OWNER):
         return await self.panel.callback(Actor(uid, "u"), data)
@@ -192,6 +194,7 @@ class TestScenarios(Base):
         path = os.path.join(tempfile.mkdtemp(), "t.db")
         db, store, gw, auth, engine = make_env(path)
         store.upsert_group(G1, "گ")
+        store.set_group_access(G1, "approved", OWNER_ACTOR, 30)
         store.apply_settings(GLOBAL, {"f.welcome.enabled": False}, OWNER_ACTOR, "x")
         rule = {"name": "پاک", "enabled": True, "priority": 50, "target": "all",
                 "trigger": {"key": "link", "params": {}}, "conditions": [],
@@ -330,8 +333,8 @@ class TestCore(Base):
         db = DB(path, [(1, SCHEMA_V1)])
         db.execute("INSERT INTO groups(chat_id,title) VALUES(1,'x')")
         db.close()
-        db = DB(path, MIGRATIONS + [(3, "ALTER TABLE groups ADD COLUMN note TEXT DEFAULT '';")])
-        self.assertEqual(db.version(), 4)
+        db = DB(path)
+        self.assertEqual(db.version(), MIGRATIONS[-1][0])
         self.assertEqual(db.one("SELECT title FROM groups")["title"], "x")
         self.assertTrue(os.path.exists(path + ".backup-v1"))
 

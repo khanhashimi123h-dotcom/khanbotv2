@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 
-from khan_bot.db import DB, SCHEMA_V1, SCHEMA_V2
+from khan_bot.db import MIGRATIONS, DB, SCHEMA_V1, SCHEMA_V2
 from khan_bot.group_features import record_activity, activity_details
 from khan_bot.store import Store
 
@@ -46,7 +46,7 @@ class ActivityUpgradeTest(unittest.TestCase):
             old.close()
             new = DB(path)
             try:
-                self.assertEqual(new.version(), 4)
+                self.assertEqual(new.version(), MIGRATIONS[-1][0])
                 self.assertEqual(activity_details(Store(new), -1, 7)["total"], 9)
                 self.assertIsNone(activity_details(Store(new), -1, 7)["last_seen"])
                 self.assertTrue(os.path.exists(path + ".backup-v2"))

@@ -9,7 +9,7 @@ from typing import Optional
 from . import BOT_NAME
 from .gateway import DryGateway, Gateway, GatewayError
 from .perms import Auth
-from .registry import REG, ActionResult, Event, RESERVED_COMMANDS, PERM_LABELS, ROLE_LABELS
+from .registry import REG, ActionResult, Event, RESERVED_COMMANDS
 from .store import Rule, Store
 from .text import clip, norm, render
 

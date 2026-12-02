@@ -2,7 +2,7 @@
 import unittest
 import time
 
-from khan_bot.db import DB, SCHEMA_V1
+from khan_bot.db import MIGRATIONS, DB, SCHEMA_V1
 from khan_bot.group_features import SpamGuard, GroupFun, record_activity, activity_stats, activity_top
 from khan_bot.store import Store
 
@@ -66,7 +66,7 @@ class GroupFeaturesTest(unittest.TestCase):
             old.close()
             new = DB(path)
             try:
-                self.assertEqual(new.version(), 4)
+                self.assertEqual(new.version(), MIGRATIONS[-1][0])
                 self.assertEqual(new.one("SELECT title FROM groups WHERE chat_id=-1")["title"], "دوستان")
                 self.assertTrue(os.path.isfile(path + ".backup-v1"))
             finally:

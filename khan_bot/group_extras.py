@@ -12,7 +12,6 @@ import logging
 import re
 import secrets
 import time
-from collections import defaultdict
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram import InlineQueryResultArticle, InputTextMessageContent
@@ -59,8 +58,8 @@ class GroupExtras:
         # Keep only recent messages and cap each group's stored IDs.
         db.execute("DELETE FROM group_recent_messages WHERE chat_id=? AND seen_at<?", (chat_id, now-48*3600))
         db.execute(
-            "DELETE FROM group_recent_messages WHERE chat_id=? AND message_id NOT IN "
-            "(SELECT message_id FROM group_recent_messages WHERE chat_id=? ORDER BY message_id DESC LIMIT ?)",
+            "DELETE FROM group_recent_messages WHERE chat_id=? AND message_id <= "
+            "(SELECT message_id FROM group_recent_messages WHERE chat_id=? ORDER BY message_id DESC LIMIT 1 OFFSET ?)",
             (chat_id, chat_id, MAX_DELETE),
         )
 

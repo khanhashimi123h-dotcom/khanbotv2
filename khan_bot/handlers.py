@@ -313,10 +313,11 @@ class Handlers:
         if not self.group_ok(chat):
             await self._notify_pending_access(chat)
             return
-        self.admin_idle.activity(chat.id, u.id, int((m.edit_date or m.date).timestamp()))
-        record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "",
-                        timestamp=int(m.date.timestamp()) if m.date else None, kinds=message_kinds(m))
-        self.advanced.extras.record(chat.id, m.message_id)
+        with self.store.db.tx():
+            self.admin_idle.activity(chat.id, u.id, int((m.edit_date or m.date).timestamp()))
+            record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "",
+                            timestamp=int(m.date.timestamp()) if m.date else None, kinds=message_kinds(m))
+            self.advanced.extras.record(chat.id, m.message_id)
 
     async def maybe_basic_group_text(self, update, ctx) -> bool:
         """فرمان‌های عمومی گروه به فارسی یا انگلیسیِ بدون اسلش."""
@@ -397,11 +398,9 @@ class Handlers:
             # Keep identity lookup independent of activity statistics.
             import time
             now = int(time.time())
-            users = [u]
             replied = getattr(m, "reply_to_message", None)
             if replied and replied.from_user:
-                users.append(replied.from_user)
-            for member in users:
+                member = replied.from_user
                 self.store.db.execute(
                     "INSERT INTO member_profiles(chat_id,user_id,name,username,first_seen,last_seen) "
                     "VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
@@ -556,7 +555,6 @@ class Handlers:
             await q.answer()
             if not msg or msg.chat.type not in ("group", "supergroup"):
                 return
-            from .khan_ui import group_menu
             code = data[3:]
             if code == "bio":
                 await self.advanced.cmd_bio(update, ctx)

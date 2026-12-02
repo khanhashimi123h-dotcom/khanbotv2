@@ -3,10 +3,8 @@ from __future__ import annotations
 
 import secrets
 
-from .engine import build_buttons
 from .panel_base import B, Out, PanelError, PCtx, Reply, U, paginate, nav_row
-from .registry import REG
-from .store import GLOBAL, Msg
+from .store import GLOBAL
 from .text import SAMPLE_VALUES, clip, render, safe_url, used_vars, vars_for, vars_hint
 
 SCOPE_G = "G"
@@ -431,7 +429,7 @@ class MsgMixin:
 
     async def c_btnk(self, ctx: PCtx, key: str) -> Reply:
         if key == "start" or self.auth.can_global(ctx.user.id):
-            r = await self.open_editor(ctx, key, GLOBAL)
+            await self.open_editor(ctx, key, GLOBAL)
         else:
             return await self.c_mk(ctx, key)
         return await self.c_eb(ctx)
