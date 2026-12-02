@@ -139,6 +139,13 @@ class Store:
         return fmt_time(ts, self.tz)
 
     # ------------------------------------------------------------ گروه‌ها
+    def bind_command_message(self, chat_id, message_id, user_id):
+        self.db.execute("INSERT INTO command_messages VALUES(?,?,?)", (chat_id, message_id, user_id))
+
+    def owns_command_message(self, chat_id, message_id, user_id):
+        return bool(self.db.one("SELECT 1 FROM command_messages WHERE chat_id=? AND message_id=? AND user_id=?",
+                                (chat_id, message_id, user_id)))
+
     def _group(self, r) -> Group:
         status = r["access_status"]
         until = r["access_until"]

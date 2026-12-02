@@ -36,6 +36,9 @@ async def _press(engine, row, buid, uid, first_name, username, chat_id, chat_typ
     ctx = engine.make_ctx(ev)
     kind, target = btn["kind"], btn["target"]
     res = None
+    if kind == "url" and chat_type == "group":
+        res = await engine.deliver(ctx, btn["label"], None, [[{"text": btn["label"], "url": target}]], "private")
+        return PressResult("لینک در چت خصوصی‌ات فرستاده شد." if res.ok else "اول در چت خصوصی ربات /start را بزن.")
     if kind == "message":
         res = await engine.send_library(target, ctx, "same" if where == "chat" else "private", reply=True)
     elif kind == "command" and target in ("rules", "help"):

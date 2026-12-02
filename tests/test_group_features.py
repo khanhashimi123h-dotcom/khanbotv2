@@ -42,7 +42,7 @@ class GroupFeaturesTest(unittest.TestCase):
 
     def test_fun_answer_and_points(self):
         f = GroupFun(self.store)
-        f.open_questions[-1] = (("کابل",), "کابل", time.monotonic() + 30)
+        f.open_questions[-1, 8] = (("کابل",), "کابل", time.monotonic() + 30)
         self.assertIn("هنوز درست نیست", f.answer(-1, 8, "علی", "هرات"))
         self.assertIn("یک امتیاز", f.answer(-1, 8, "علی", "کابل"))
         self.assertEqual(activity_stats(self.store, -1, 8)[2], 1)

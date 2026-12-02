@@ -52,7 +52,12 @@ class FakeBot:
         return NS(total_count=0, photos=[])
 
 
+from itertools import count
+
+
 class FakeMessage:
+    sent_ids = count(1)
+
     def __init__(self, text, reply_to=None):
         self.text = text
         self.reply_to_message = NS(from_user=reply_to, text=None, caption=None) if reply_to else None
@@ -63,7 +68,7 @@ class FakeMessage:
         self.replies.append(value)
         if "reply_markup" in kwargs:
             self.menu = kwargs["reply_markup"]
-        return NS(message_id=len(self.replies))
+        return NS(message_id=next(self.sent_ids))
 
     async def reply_photo(self, photo, caption):
         self.replies.append(caption)

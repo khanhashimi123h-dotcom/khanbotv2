@@ -119,14 +119,16 @@ class Handlers:
         chat = update.effective_chat.id
         await self.send_reply(chat, reply)
 
-    async def send_reply(self, chat_id: int, reply: Reply):
+    async def send_reply(self, chat_id: int, reply: Reply, *, command_user=None):
         if reply.text:
             body = format_message(reply.text)
             if body:
                 first, sep, rest = body.partition("\n")
                 if first and not (first.startswith("**") and first.endswith("**")):
                     body = f"**{first}**" + (sep + rest if sep else "")
-            await self.gw.send_message(chat_id, body, buttons=reply.kb or None)
+            mid = await self.gw.send_message(chat_id, body, buttons=reply.kb or None)
+            if command_user is not None:
+                self.store.bind_command_message(chat_id, mid, command_user)
         for o in reply.outs:
             await self.gw.send_message(chat_id, o.text, photo=o.photo, buttons=o.kb)
 
@@ -313,7 +315,7 @@ class Handlers:
         if r.alert:
             await reply_ui(update.effective_message, r.alert)
         else:
-            await self.send_reply(chat.id, r)
+            await self.send_reply(chat.id, r, command_user=update.effective_user.id)
 
     # ---------------------------------------------------------------- فعالیت گروه (پیام‌ها و فرمان‌ها، فقط یک بار)
     async def on_activity(self, update: Update, ctx):
@@ -600,6 +602,10 @@ class Handlers:
             if data != "join:check" and not await self.advanced.has_group_rank(ctx, msg.chat.id, u.id):
                 await q.answer()
                 return
+            if data.startswith(("g:", "join:", "kh:", "bt:", "next:")) and data != "join:check":
+                if not self.store.owns_command_message(msg.chat.id, msg.message_id, u.id):
+                    await q.answer("برای استفاده از این دکمه، خودت دستور را بفرست.", show_alert=True)
+                    return
         if data.startswith(("next:quiz", "next:riddle")):
             await self.advanced.next_question(update, ctx)
             return

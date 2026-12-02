@@ -211,10 +211,16 @@ class GroupExtras:
         if not target or target.is_bot:
             await reply_ui(m, "🤫 روی پیام کسی که می‌خواهی به او نجوا بفرستی ریپلای کن و بنویس «نجوا».")
             return
+        draft = secrets.token_urlsafe(12)
+        stamp = int(time.time())
+        with self.store.db.tx():
+            self.store.db.execute("DELETE FROM whisper_drafts WHERE expires_at<?", (stamp,))
+            self.store.db.execute("INSERT INTO whisper_drafts VALUES(?,?,?,?,?)",
+                                  (draft, chat.id, actor.id, target.id, stamp + WHISPER_SECONDS))
         button = InlineKeyboardMarkup([[
             InlineKeyboardButton(
                 *icon_for_button("✍️ نوشتن نجوا", "WHISPER")[:1],
-                switch_inline_query_current_chat=f"{chat.id}:{target.id} ",
+                switch_inline_query_current_chat=f"draft:{draft} ",
                 **icon_for_button("✍️ نوشتن نجوا", "WHISPER")[1],
             )
         ]])
@@ -228,7 +234,7 @@ class GroupExtras:
         except BadRequest as error:
             if not any(word in str(error).lower() for word in ("emoji", "entity", "entities")):
                 raise
-            plain_button = InlineKeyboardButton("✍️ نوشتن نجوا", switch_inline_query_current_chat=f"{chat.id}:{target.id} ")
+            plain_button = InlineKeyboardButton("✍️ نوشتن نجوا", switch_inline_query_current_chat=f"draft:{draft} ")
             await m.reply_text(f"🤫 <b>{prompt}</b>", parse_mode="HTML",
                                reply_markup=InlineKeyboardMarkup([[plain_button]]))
 
@@ -276,7 +282,7 @@ class GroupExtras:
         if getattr(q, "chat_type", None) in ("private", "channel", "sender"):
             await q.answer([], cache_time=0, is_personal=True)
             return
-        match = re.fullmatch(r"\s*(-[1-9][0-9]{0,15}:[1-9][0-9]{0,15}|reply:[A-Za-z0-9_-]{16})\s+(.+?)\s*", q.query or "", flags=re.S)
+        match = re.fullmatch(r"\s*((?:draft|reply):[A-Za-z0-9_-]{16})\s+(.+?)\s*", q.query or "", flags=re.S)
         if not match:
             await q.answer([], cache_time=0, is_personal=True)
             return
@@ -292,7 +298,14 @@ class GroupExtras:
             recipient = parent["sender_id"]
             cid = parent["chat_id"]
         else:
-            cid, recipient = map(int, target.split(":"))
+            draft = self.store.db.one(
+                "SELECT chat_id,recipient_id FROM whisper_drafts WHERE token=? AND sender_id=? AND expires_at>=?",
+                (target[6:], q.from_user.id, int(time.time())),
+            )
+            if not draft:
+                await q.answer([], cache_time=0, is_personal=True)
+                return
+            cid, recipient = draft["chat_id"], draft["recipient_id"]
         group = self.store.get_group(cid) if cid else None
         if not group or not group.active or not await self.has_group_rank(ctx, cid, q.from_user.id):
             await q.answer([], cache_time=0, is_personal=True)

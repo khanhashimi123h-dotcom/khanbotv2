@@ -40,11 +40,11 @@ class RuleRun:
     results: list = field(default_factory=list)
 
 
-def build_buttons(msg) -> Optional[list]:
+def build_buttons(msg, *, private_links=False) -> Optional[list]:
     """دکمه‌های ذخیره‌شده ← ردیف‌های دکمهٔ شیشه‌ای. callback: bt:<شناسهٔ پیام>:<شناسهٔ دکمه>"""
     rows: list = []
     for b in msg.buttons:
-        item = ({"text": b["label"], "url": b["target"]} if b["kind"] == "url"
+        item = ({"text": b["label"], "url": b["target"]} if b["kind"] == "url" and not private_links
                 else {"text": b["label"], "data": f"bt:{msg.id}:{b['uid']}"})
         if not rows or b.get("newrow", True):
             rows.append([item])
@@ -149,8 +149,10 @@ class Engine:
         if ctx.dry:
             return ActionResult(True, f"فرستاده می‌شد ← {label}: «{clip(text, 70)}»", True)
         try:
-            await ctx.gw.send_message(chat, text, photo=photo, buttons=buttons,
+            mid = await ctx.gw.send_message(chat, text, photo=photo, buttons=buttons,
                                       reply_to=e.message_id if (reply and chat == e.chat_id) else None)
+            if chat < 0 and buttons:
+                self.store.bind_command_message(chat, mid, e.user_id)
         except GatewayError as ex:
             return ActionResult(False, str(ex))
         return ActionResult(True, f"پیام فرستاده شد ← {label}")
@@ -164,7 +166,7 @@ class Engine:
         if key == "start" and e.chat_type == "private" and template == BUILTIN_MESSAGES["start"][1]:
             template = PRIVATE_START_TEXT
         text = render(template, values or ctx.values)
-        buttons = build_buttons(msg)
+        buttons = build_buttons(msg, private_links=e.chat_type == "group" and where == "same")
         if key == "start" and e.chat_type == "private":
             buttons = home_rows(self.store) + (buttons or [])
         return await self.deliver(ctx, text, msg.photo, buttons, where, reply)

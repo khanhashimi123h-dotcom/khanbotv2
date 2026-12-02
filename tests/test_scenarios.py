@@ -33,6 +33,31 @@ class Base(unittest.IsolatedAsyncioTestCase):
 
 
 class TestScenarios(Base):
+    async def test_two_staff_can_only_close_their_own_group_panel(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import AsyncMock, Mock
+        from khan_bot.handlers import Handlers
+
+        h = Handlers.__new__(Handlers)
+        h.store, h.gw, h.gpanel, h.auth = self.store, self.gw, self.gp, self.auth
+        h.admin_idle = Mock()
+        h.advanced = NS(has_group_rank=AsyncMock(return_value=True))
+        chat = NS(id=G1, title="گروه", type="supergroup")
+        first, second = [NS(id=uid, full_name=str(uid), is_bot=False) for uid in (71, 72)]
+        messages = []
+        for user in (first, second):
+            self.gw.status[G1, user.id] = "administrator"
+            await h.cmd_group_settings(NS(effective_chat=chat, effective_user=user), None)
+            messages.append(NS(chat=chat, message_id=self.gw._mid, delete=AsyncMock()))
+        for caller, message in ((second, messages[0]), (first, messages[1]), (first, messages[0]), (second, messages[1])):
+            q = NS(data=f"g:{G1}:x", from_user=caller, message=message, answer=AsyncMock())
+            await h.on_callback(NS(callback_query=q, effective_chat=chat, effective_user=caller), None)
+            if (caller == first) == (message is messages[0]):
+                message.delete.assert_awaited_once()
+            else:
+                message.delete.assert_not_awaited()
+                self.assertTrue(q.answer.await_args.kwargs["show_alert"])
+
     async def test_group_panel_layout_and_access(self):
         admin = Actor(71, "احمد")
         self.gw.status[G1, admin.id] = "administrator"

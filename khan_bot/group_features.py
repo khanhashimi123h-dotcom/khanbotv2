@@ -124,7 +124,7 @@ class GroupFun:
         available = [entry for entry in bank if entry[0] not in seen]
         return random.choice(available) if available else None
 
-    def record_question(self, chat_id, kind, entry, message_id, callback):
+    def record_question(self, chat_id, user_id, kind, entry, message_id, callback):
         question, answers, display = entry
         now = int(time.time())
         db = self.store.db
@@ -132,29 +132,29 @@ class GroupFun:
             db.execute("DELETE FROM game_question_history WHERE shown_at<=?", (now - 48 * 3600,))
             db.execute("INSERT OR REPLACE INTO game_question_history VALUES(?,?,?)", (chat_id, question, now))
             db.execute("INSERT OR REPLACE INTO game_question_button VALUES(?,?,?)", (chat_id, message_id, callback))
-        self.open_questions[chat_id] = (tuple(norm(a) for a in answers), display, time.monotonic() + 300)
+        self.open_questions[chat_id, user_id] = (tuple(norm(a) for a in answers), display, time.monotonic() + 300)
         if kind == "riddle":
-            self.riddle_messages[chat_id] = message_id
+            self.riddle_messages[chat_id, user_id] = message_id
         else:
-            self.riddle_messages.pop(chat_id, None)
+            self.riddle_messages.pop((chat_id, user_id), None)
 
     def answer(self, chat_id: int, user_id: int, name: str, raw: str) -> str:
-        task = self.open_questions.get(chat_id)
+        task = self.open_questions.get((chat_id, user_id))
         if not task:
             return "در حال حاضر مسابقه یا چیستانی فعال نیست. /quiz یا /riddle را بزن."
         accepted, display, deadline = task
         if time.monotonic() > deadline:
-            del self.open_questions[chat_id]
-            self.riddle_messages.pop(chat_id, None)
+            del self.open_questions[chat_id, user_id]
+            self.riddle_messages.pop((chat_id, user_id), None)
             return f"⌛ وقت تمام شد! پاسخ درست: {display}"
         if norm(raw) not in accepted:
-            if chat_id in self.riddle_messages:
-                del self.open_questions[chat_id]
-                del self.riddle_messages[chat_id]
+            if (chat_id, user_id) in self.riddle_messages:
+                del self.open_questions[chat_id, user_id]
+                del self.riddle_messages[chat_id, user_id]
                 return f"❌ جوابت اشتباه است. جواب درست «{display}» است."
             return "❌ هنوز درست نیست؛ دوباره تلاش کن!"
-        del self.open_questions[chat_id]
-        self.riddle_messages.pop(chat_id, None)
+        del self.open_questions[chat_id, user_id]
+        self.riddle_messages.pop((chat_id, user_id), None)
         self.store.db.execute(
             "INSERT INTO fun_points(chat_id,user_id,name,points) VALUES(?,?,?,1) "
             "ON CONFLICT(chat_id,user_id) DO UPDATE SET name=excluded.name,points=fun_points.points+1",

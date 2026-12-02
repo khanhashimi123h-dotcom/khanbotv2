@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .admin_guide import TOPICS
 from .start_menu import SELLER
+from .gateway import GatewayError
 from .engine import Engine
 from .panel_base import B, Reply
 from .registry import REG
@@ -79,7 +80,14 @@ class GroupPanel:
         if cmd == "support":
             url = self.store.get(None, "start.support")
             label = "ورود به گروه پشتیبانی" if url else "تماس با سازنده"
-            return Reply("💬 پشتیبانی", [[{"text": label, "url": url or SELLER}], back])
+            return Reply("💬 پشتیبانی", [[B(label, f"g:{cid}:contact")], back])
+        if cmd == "contact":
+            url = self.store.get(None, "start.support") or SELLER
+            try:
+                await self.engine.gw.send_message(user.id, "💬 پشتیبانی", buttons=[[{"text": "تماس با پشتیبانی", "url": url}]])
+            except GatewayError:
+                return Reply(alert="اول در چت خصوصی ربات /start را بزن.")
+            return Reply(alert="لینک پشتیبانی در چت خصوصی‌ات فرستاده شد.")
         if cmd == "x":
             return Reply(delete_message=True)
         if cmd == "o":

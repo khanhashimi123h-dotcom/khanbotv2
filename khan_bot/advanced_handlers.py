@@ -1079,7 +1079,9 @@ class AdvancedHandlers:
         else:
             sent = await reply_ui(update.effective_message, text, reply_markup=keyboard, do_quote=False)
             message_id = sent.message_id
-        self.fun.record_question(cid, kind, entry, message_id, callback)
+        if not editing:
+            self.store.bind_command_message(cid, message_id, update.effective_user.id)
+        self.fun.record_question(cid, update.effective_user.id, kind, entry, message_id, callback)
 
     async def next_question(self, update, ctx):
         q = update.callback_query
@@ -1140,7 +1142,7 @@ class AdvancedHandlers:
         if parts and norm(parts[0]).split("@")[0] in ("جواب", "answer", "/answer"):
             raw = parts[1] if len(parts) > 1 else ""
         if original and original.from_user and original.from_user.id == ctx.bot.id and "چیستان:" in (original.text or "").split("\n", 1)[0]:
-            if original.message_id != self.fun.riddle_messages.get(chat_id):
+            if original.message_id != self.fun.riddle_messages.get((chat_id, user.id)):
                 await reply_ui(message, "این چیستان پایان یافته است.")
                 return
         if not raw:
