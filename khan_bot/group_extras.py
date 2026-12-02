@@ -24,7 +24,7 @@ from .premium_emoji import custom_id, icon_for_button, replace_emoji_html
 from .text import norm
 
 log = logging.getLogger("khan_bot.group_extras")
-MAX_DELETE = 10_000
+DELETE_WINDOW = 48 * 3600
 MAX_WHISPER_LEN = 160  # Telegram callback alerts allow up to 200 characters.
 WHISPER_SECONDS = 3600
 
@@ -37,8 +37,8 @@ def parse_delete_count(text: str) -> int | None:
         if len(parts) == 1:
             return None
         if len(parts) == 2 and parts[1].isdecimal():
-            n = int(parts[1])
-            return n if 1 <= n <= MAX_DELETE else -1
+            digits = parts[1].lstrip("0")
+            return min(int(digits[:19]), 2**63 - 1) if digits else -1
     return -1
 
 
@@ -60,13 +60,7 @@ class GroupExtras:
             "INSERT OR IGNORE INTO group_recent_messages(chat_id,message_id,seen_at) VALUES(?,?,?)",
             (chat_id, message_id, now),
         )
-        # Keep only recent messages and cap each group's stored IDs.
-        db.execute("DELETE FROM group_recent_messages WHERE chat_id=? AND seen_at<?", (chat_id, now-48*3600))
-        db.execute(
-            "DELETE FROM group_recent_messages WHERE chat_id=? AND message_id <= "
-            "(SELECT message_id FROM group_recent_messages WHERE chat_id=? ORDER BY message_id DESC LIMIT 1 OFFSET ?)",
-            (chat_id, chat_id, MAX_DELETE),
-        )
+        db.execute("DELETE FROM group_recent_messages WHERE chat_id=? AND seen_at<=?", (chat_id, now-DELETE_WINDOW))
 
     async def _staff_delete_permission(self, update, ctx) -> bool:
         chat, actor, m = update.effective_chat, update.effective_user, update.effective_message
@@ -95,21 +89,24 @@ class GroupExtras:
         m, chat = update.effective_message, update.effective_chat
         count = parse_delete_count(m.text or "")
         if count == -1:
-            await reply_ui(m, "روش استفاده: روی پیام ریپلای کن و «حذف» بنویس؛ یا «حذف N» برای تعداد دلخواه پیام‌های اخیر (تا ۱۰٬۰۰۰ پیام ثبت‌شده در این گروه).")
+            await reply_ui(m, "روش استفاده: روی پیام ریپلای کن و «حذف» بنویس؛ یا «حذف N» برای تعداد دلخواه پیام‌های اخیر (پیام‌های ثبت‌شدهٔ کمتر از ۴۸ ساعت).")
             return
         if count is None:
             target = getattr(getattr(m, "reply_to_message", None), "message_id", None)
             if not target:
                 await reply_ui(m, "روی پیامی که باید حذف شود ریپلای کن و «حذف» بنویس.")
                 return
+            if m.reply_to_message.date.timestamp() <= time.time() - DELETE_WINDOW:
+                await reply_ui(m, "تلگرام به ربات اجازهٔ حذف پیام‌های ۴۸ ساعت پیش یا قدیمی‌تر را نمی‌دهد.")
+                return
             targets = [target]
         else:
             # Telegram doesn't offer a chat-history listing API: use only updates
             # observed by this bot since this feature was deployed.
             rows = self.store.db.all(
-                "SELECT message_id FROM group_recent_messages WHERE chat_id=? AND message_id<? AND seen_at>=? "
+                "SELECT message_id FROM group_recent_messages WHERE chat_id=? AND message_id<? AND seen_at>? "
                 "ORDER BY message_id DESC LIMIT ?",
-                (chat.id, m.message_id, int(time.time())-47*3600, count),
+                (chat.id, m.message_id, int(time.time())-DELETE_WINDOW, count),
             )
             targets = [r["message_id"] for r in rows]
             if not targets:

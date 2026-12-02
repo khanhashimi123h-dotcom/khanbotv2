@@ -329,7 +329,7 @@ class Handlers:
             self.admin_idle.activity(chat.id, u.id, int((m.edit_date or m.date).timestamp()))
             record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "",
                             timestamp=int(m.date.timestamp()) if m.date else None, kinds=message_kinds(m))
-            self.advanced.extras.record(chat.id, m.message_id)
+            self.advanced.extras.record(chat.id, m.message_id, int(m.date.timestamp()))
 
     async def maybe_basic_group_text(self, update, ctx) -> bool:
         """فرمان‌های عمومی گروه به فارسی یا انگلیسیِ بدون اسلش."""

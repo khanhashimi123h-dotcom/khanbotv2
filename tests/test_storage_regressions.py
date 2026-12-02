@@ -3,7 +3,6 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
 
 from khan_bot.db import DB, MIGRATIONS
 from khan_bot.group_extras import GroupExtras
@@ -15,13 +14,12 @@ class StorageRegressionTests(unittest.TestCase):
         db = DB(":memory:")
         self.addCleanup(db.close)
         extras = GroupExtras(Store(db), None)
-        with patch("khan_bot.group_extras.MAX_DELETE", 3):
-            extras.record(-2, 1, 1)
-            extras.record(-1, 99, 1)
-            for mid in (10, 12, 9, 11, 12):
-                extras.record(-1, mid, 200000)
+        extras.record(-2, 1, 1)
+        extras.record(-1, 99, 1)
+        for mid in (10, 12, 9, 11, 12):
+            extras.record(-1, mid, 200000)
         rows = db.all("SELECT chat_id,message_id FROM group_recent_messages ORDER BY chat_id,message_id")
-        self.assertEqual([tuple(row) for row in rows], [(-2, 1), (-1, 10), (-1, 11), (-1, 12)])
+        self.assertEqual([tuple(row) for row in rows], [(-2, 1), (-1, 9), (-1, 10), (-1, 11), (-1, 12)])
 
     def test_migration_backup_includes_wal_with_active_reader(self):
         with tempfile.TemporaryDirectory() as root:

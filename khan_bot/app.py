@@ -18,6 +18,9 @@ from .store import Store
 def main():
     from telegram import Update
     from telegram.ext import Application
+    from telegram.request import HTTPXRequest
+    from .history_bot import HistoryBot
+    from .group_extras import GroupExtras
 
     from . import builtins  # noqa: F401  (ثبت اجزای آماده)
     from .handlers import Handlers
@@ -51,16 +54,11 @@ def main():
                 logging.getLogger("khan_bot").warning("Custom emoji pack %s unavailable: %s",
                                                       pack_name, type(exc).__name__)
 
-    app = (
-        Application.builder().token(cfg.token).post_init(load_default_emoji_pack)
-        .connect_timeout(30.0).read_timeout(60.0)
-        .write_timeout(30.0).pool_timeout(30.0)
-        .get_updates_connect_timeout(30.0)
-        .get_updates_read_timeout(60.0)
-        .get_updates_write_timeout(30.0)
-        .get_updates_pool_timeout(30.0)
-        .build()
-    )
+    timeouts = dict(connect_timeout=30.0, read_timeout=60.0, write_timeout=30.0, pool_timeout=30.0)
+    bot = HistoryBot(cfg.token, history=GroupExtras(store, None),
+                     request=HTTPXRequest(connection_pool_size=256, **timeouts),
+                     get_updates_request=HTTPXRequest(connection_pool_size=1, **timeouts))
+    app = Application.builder().bot(bot).post_init(load_default_emoji_pack).build()
     gw = TelegramGateway(app.bot)
     auth = Auth(store, gw, cfg.owner_id)
     engine = Engine(store, auth, gw)
