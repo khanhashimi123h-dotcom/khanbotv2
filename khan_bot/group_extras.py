@@ -7,6 +7,8 @@ This is not Telegram end-to-end encryption; the bot processes the contents.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
+from datetime import timedelta
 from html import escape
 import logging
 import re
@@ -15,7 +17,7 @@ import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram import InlineQueryResultArticle, InputTextMessageContent
-from telegram.error import BadRequest, TelegramError
+from telegram.error import BadRequest, RetryAfter, TelegramError
 
 from .message_style import reply_ui
 from .premium_emoji import custom_id, icon_for_button, replace_emoji_html
@@ -47,6 +49,7 @@ class GroupExtras:
         self.auth = auth
         self.repeat_last = {}
         self.repeat_active = set()
+        self.repeat_times = {}
         self.whisper_help_last = {}
 
     def record(self, chat_id: int, message_id: int, timestamp: int | None = None):
@@ -184,12 +187,23 @@ class GroupExtras:
     async def _send_copies(self, bot, chat_id, message, text, count):
         sent = 0
         try:
-            for i in range(count):
-                await bot.send_message(chat_id=chat_id, text=text, disable_notification=True,
-                                       disable_web_page_preview=True)
+            recent = self.repeat_times.setdefault(chat_id, deque(maxlen=20))
+            while sent < count:
+                now = time.monotonic()
+                earliest = recent[-1] + 1 if recent else now
+                if len(recent) == recent.maxlen:
+                    earliest = max(earliest, recent[0] + 60)
+                if earliest > now:
+                    await asyncio.sleep(earliest - now)
+                try:
+                    await bot.send_message(chat_id=chat_id, text=text, disable_notification=True,
+                                           disable_web_page_preview=True)
+                except RetryAfter as exc:
+                    delay = exc.retry_after
+                    await asyncio.sleep(max(1, delay.total_seconds() if isinstance(delay, timedelta) else delay))
+                    continue
+                recent.append(time.monotonic())
                 sent += 1
-                if i + 1 < count:
-                    await asyncio.sleep(3.2)
         except TelegramError as exc:
             log.warning("Repeat stopped after %s/%s in %s: %s", sent, count, chat_id, type(exc).__name__)
             await reply_ui(message, f"⚠️ ارسال بعد از {sent} پیام متوقف شد.")
