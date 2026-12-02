@@ -31,6 +31,11 @@ def snapshot(message):
 
 async def handle_member_command(store, message, chat_id, user_id, command, reserved):
     key = (chat_id, user_id)
+    if command == "حذف لقب":
+        deleted = store.db.execute("DELETE FROM member_nicknames WHERE chat_id=? AND user_id=?", key)
+        notice = "لقبت در این گروه حذف شد." if deleted.rowcount else "در این گروه لقبی نداری."
+        await reply_ui(message, notice)
+        return True
     setup = next((prefix for prefix in ("تنظیم لقب", "تنظیم دستور")
                   if command == prefix or command.startswith(prefix + " ")), None)
     if setup:
