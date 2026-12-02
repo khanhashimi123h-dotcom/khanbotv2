@@ -33,6 +33,23 @@ class Base(unittest.IsolatedAsyncioTestCase):
 
 
 class TestScenarios(Base):
+    async def test_group_panel_layout_and_access(self):
+        admin = Actor(71, "احمد")
+        self.gw.status[G1, admin.id] = "administrator"
+        panel = await self.gp.open(G1, admin)
+        self.assertEqual([[b["text"] for b in row] for row in panel.kb], [
+            ["🛡 مدیریت", "⚙️ تنظیمات"], ["💬 پشتیبانی", "📖 راهنما"], ["❌ بستن پنل"],
+        ])
+        for row in panel.kb:
+            for button in row:
+                page = await self.gp.callback(G1, admin, button["data"])
+                self.assertTrue(page.text)
+                denied = await self.gp.callback(G1, Actor(72, "عضو"), button["data"])
+                self.assertFalse(denied.kb)
+                self.assertTrue(denied.alert)
+        self.assertEqual((await self.gp.callback(G1, admin, f"g:{G1}:back")).kb, panel.kb)
+        self.assertFalse((await self.gp.callback(G1, admin, f"g:{G1}:x")).kb)
+
     async def test_private_start_greets_each_sender_by_name(self):
         for uid, name in ((21, "احمد"), (22, "حسنا")):
             event = Event("message", uid, "private", "", uid, name, None, text="/start")

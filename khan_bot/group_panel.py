@@ -1,6 +1,8 @@
 """پنل کوچک مدیران گروه (داخل خود گروه). هیچ دسترسی سراسری ندارد."""
 from __future__ import annotations
 
+from .admin_guide import TOPICS
+from .start_menu import SELLER
 from .engine import Engine
 from .panel_base import B, Reply
 from .registry import REG
@@ -20,7 +22,14 @@ class GroupPanel:
     async def open(self, chat_id: int, user: Actor) -> Reply:
         if not await self._allowed(chat_id, user.id):
             return Reply(alert="فقط مدیران گروه می‌توانند این بخش را باز کنند.")
-        return self.screen(chat_id)
+        return self.home(chat_id)
+
+    def home(self, cid: int) -> Reply:
+        return Reply("پنل گروه\nیک بخش را انتخاب کن.", [
+            [B("🛡 مدیریت", f"g:{cid}:manage"), B("⚙️ تنظیمات", f"g:{cid}:settings")],
+            [B("💬 پشتیبانی", f"g:{cid}:support"), B("📖 راهنما", f"g:{cid}:help")],
+            [B("❌ بستن پنل", f"g:{cid}:x")],
+        ])
 
     def screen(self, chat_id: int, note: str = "") -> Reply:
         feats = self._editable(chat_id)
@@ -37,7 +46,7 @@ class GroupPanel:
                 v = self.store.setting_value(chat_id, f.key, s.key)
                 kb.append([B("➖", f"g:{chat_id}:n:{f.key}:{s.key}:-"), B(f"{s.label}: {v}", f"g:{chat_id}:o"),
                            B("➕", f"g:{chat_id}:n:{f.key}:{s.key}:+")])
-        kb.append([B("بستن", f"g:{chat_id}:x")])
+        kb.append([B("↩️ بازگشت به پنل", f"g:{chat_id}:back")])
         return Reply("\n".join(lines), kb)
 
     async def callback(self, msg_chat_id: int, user: Actor, data: str) -> Reply:
@@ -52,8 +61,25 @@ class GroupPanel:
             return Reply(alert="فقط مدیران همین گروه می‌توانند این را تغییر دهند.")
         cmd = parts[2] if len(parts) > 2 else ""
         actor = user
+        back = [B("↩️ بازگشت به پنل", f"g:{cid}:back")]
         if cmd == "back":
+            return self.home(cid)
+        if cmd == "settings":
             return self.screen(cid)
+        if cmd in ("manage", "help"):
+            keys = ("roles", "moderation", "access", "stats") if cmd == "manage" else tuple(TOPICS)
+            buttons = [B(TOPICS[key][0], f"g:{cid}:topic:{cmd}:{key}") for key in keys]
+            rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+            if cmd == "manage":
+                rows.insert(0, [B("🔐 عضویت اجباری", "join:menu")])
+            return Reply("مدیریت گروه" if cmd == "manage" else "راهنمای گروه", rows + [back])
+        if cmd == "topic" and len(parts) == 5 and parts[3] in ("manage", "help") and parts[4] in TOPICS:
+            title, body = TOPICS[parts[4]]
+            return Reply(f"{title}\n\n{body}", [[B("↩️ بازگشت", f"g:{cid}:{parts[3]}")]])
+        if cmd == "support":
+            url = self.store.get(None, "start.support")
+            label = "ورود به گروه پشتیبانی" if url else "تماس با سازنده"
+            return Reply("💬 پشتیبانی", [[{"text": label, "url": url or SELLER}], back])
         if cmd == "x":
             return Reply("بسته شد.")
         if cmd == "o":
