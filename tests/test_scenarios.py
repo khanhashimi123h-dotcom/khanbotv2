@@ -41,7 +41,7 @@ class TestScenarios(Base):
             body = self.gw.sent[-1]["text"]
             self.assertEqual(body.splitlines()[0], f"🌟 درود دوست من، {name}!")
             self.assertTrue(body.endswith("• همین حالا اقدام به خرید کن."))
-            self.assertFalse(self.gw.sent[-1]["buttons"])
+            self.assertEqual(self.gw.sent[-1]["buttons"][0][0]["url"], "https://t.me/PASHTOON_02")
 
     async def test_A_start_message_changes_without_restart(self):
         await self.cb("p:mk:start")

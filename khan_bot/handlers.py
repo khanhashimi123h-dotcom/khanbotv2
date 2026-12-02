@@ -27,8 +27,10 @@ from .group_panel import GroupPanel
 from .panel import Panel
 from .panel_base import Reply
 from .registry import RESERVED_COMMANDS, Event
-from .store import Actor
-from .text import has_link, norm
+from .start_menu import LABELS, PAGES, SELLER, home_rows, save_link
+from .engine import build_buttons
+from .store import Actor, PRIVATE_START_TEXT, BUILTIN_MESSAGES
+from .text import has_link, norm, render
 from .tg_gateway import to_markup
 
 log = logging.getLogger("khan_bot.handlers")
@@ -387,6 +389,11 @@ class Handlers:
         if chat.type == "private":
             if not await self.allowed_user(update):
                 return
+            if self.auth.is_owner(u.id):
+                result = save_link(self.store, self.actor(u), text)
+                if result:
+                    await reply_ui(m, result)
+                    return
             private_command = PRIVATE_TEXT_ALIASES.get(norm(text))
             if private_command:
                 await getattr(self, "cmd_" + private_command)(update, ctx)
@@ -535,9 +542,59 @@ class Handlers:
                 self.store.set_present(c.chat.id, False)
 
     # ---------------------------------------------------------------- دکمه‌ها
+    async def start_page(self, q, lang, page):
+        if not q.message or q.message.chat.type != "private" or lang not in PAGES:
+            await q.answer()
+            return
+        labels = LABELS[lang]
+        if page in ("channel", "support"):
+            url = self.store.get(None, "start." + page)
+            if not url:
+                note = "لینک هنوز اضافه نشده است." if lang == "fa" else "This link has not been added yet."
+                await q.answer(note, show_alert=True)
+                return
+            body = labels[page]
+            rows = [[{"text": labels[page], "url": url}]]
+        elif page == "home":
+            msg, _ = self.store.resolve_message("start", None)
+            name = q.from_user.first_name or "دوست"
+            if lang == "fa":
+                template = PRIVATE_START_TEXT if msg.text == BUILTIN_MESSAGES["start"][1] else msg.text
+                event = self.event_from_start_user(q.from_user)
+                body = render(template, self.engine.values(event))
+            else:
+                body = f"🌟 Welcome, {name}!\n\nManage your Telegram group with Khan. Explore moderation tools, member activity and games, or contact the creator about access for your group."
+            rows = home_rows(self.store, lang) + (build_buttons(msg) or [])
+        elif page in PAGES[lang]:
+            body = labels[page] + "\n\n" + PAGES[lang][page]
+            rows = [[{"text": labels["buy"], "url": SELLER}]]
+        else:
+            await q.answer()
+            return
+        if page != "home":
+            rows.append([{"text": labels["back"], "data": f"start:{lang}:home"}])
+        await q.answer()
+        if q.message.photo:
+            await self.gw.send_message(q.message.chat.id, body, buttons=rows)
+        else:
+            try:
+                await q.edit_message_text(body, reply_markup=to_markup(rows))
+            except BadRequest as error:
+                if "message is not modified" not in str(error).lower():
+                    raise
+
+    @staticmethod
+    def event_from_start_user(user):
+        return Event("message", user.id, "private", "", user.id, user.first_name or user.full_name,
+                     user.username)
+
     async def on_callback(self, update: Update, ctx):
         q = update.callback_query
         data, u, msg = q.data or "", q.from_user, q.message
+        if data.startswith("start:"):
+            lang, _, page = data[6:].partition(":")
+            await self.start_page(q, lang, page)
+            return
         if msg and msg.chat.type in ("group", "supergroup") and u:
             self.admin_idle.activity(msg.chat.id, u.id, self.store.now())
             if data != "join:check" and not await self.advanced.has_group_rank(ctx, msg.chat.id, u.id):
