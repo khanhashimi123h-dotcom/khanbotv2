@@ -46,6 +46,7 @@ class GroupExtras:
         self.store = store
         self.auth = auth
         self.repeat_last = {}
+        self.repeat_active = set()
         self.whisper_help_last = {}
 
     def record(self, chat_id: int, message_id: int, timestamp: int | None = None):
@@ -136,12 +137,7 @@ class GroupExtras:
             await reply_ui(m, "❌ حذف انجام نشد؛ شاید پیام قدیمی باشد یا ربات مجوز لازم را نداشته باشد.")
 
     async def repeated_text(self, update, ctx):
-        """Send a small, bounded number of separate copies in an admin-only group.
-
-        The command «اسپم ۵» sends five independent Telegram messages.
-        Capped at five to avoid group flooding and Telegram anti-spam penalties.
-        Each group has a two-minute cooldown; member mentions are neutralized.
-        """
+        """Queue up to 100 quiet text copies in the requesting admin’s group."""
         chat = update.effective_chat
         m = update.effective_message
         actor = update.effective_user
@@ -153,12 +149,11 @@ class GroupExtras:
         raw = norm(m.text or "")
         match = re.fullmatch(r"(?:اسپم|spam|/spam(?:@\w+)?)\s+([0-9۰-۹٠-٩]{1,9})", raw)
         if not match:
-            await reply_ui(m, "روی پیام متنی ریپلای کن و بنویس: اسپم ۵\nتعداد پیام‌های جداگانه: ۱ تا ۵")
+            await reply_ui(m, "روی پیام متنی ریپلای کن و بنویس: اسپم ۱۰۰\nتعداد پیام‌های جداگانه: ۱ تا ۱۰۰")
             return
-        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-        count = int(match.group(1).translate(digits))
-        if not 1 <= count <= 5:
-            await reply_ui(m, "⚠️ برای جلوگیری از شلوغی گروه، حداکثر ۵ پیام جداگانه مجاز است.")
+        count = int(match.group(1))
+        if not 1 <= count <= 100:
+            await reply_ui(m, "⚠️ تعداد باید بین ۱ و ۱۰۰ باشد.")
             return
 
         original = getattr(m, "reply_to_message", None)
@@ -171,6 +166,9 @@ class GroupExtras:
             return
 
         now = time.monotonic()
+        if chat.id in self.repeat_active:
+            await reply_ui(m, "ارسال قبلی هنوز جریان دارد.")
+            return
         if now - self.repeat_last.get(chat.id, -1e9) < 120:
             await reply_ui(m, "⏳ برای استفاده دوباره، دو دقیقه صبر کن.")
             return
@@ -180,23 +178,23 @@ class GroupExtras:
         if not safe:
             return
         self.repeat_last[chat.id] = now  # reserve cooldown before sending
+        self.repeat_active.add(chat.id)
+        ctx.application.create_task(self._send_copies(ctx.bot, chat.id, m, safe, count), update=update)
+
+    async def _send_copies(self, bot, chat_id, message, text, count):
         sent = 0
-        for i in range(count):
-            try:
-                await ctx.bot.send_message(
-                    chat_id=chat.id,
-                    text=safe,
-                    disable_notification=True,
-                    disable_web_page_preview=True,
-                )
+        try:
+            for i in range(count):
+                await bot.send_message(chat_id=chat_id, text=text, disable_notification=True,
+                                       disable_web_page_preview=True)
                 sent += 1
-            except TelegramError as exc:
-                log.warning("separate repeat stopped after %s/%s in group %s: %s",
-                            sent, count, chat.id, type(exc).__name__)
-                await reply_ui(m, f"⚠️ ارسال بعد از {sent} پیام متوقف شد.")
-                break
-            if i < count - 1:
-                await asyncio.sleep(1.5)
+                if i + 1 < count:
+                    await asyncio.sleep(3.2)
+        except TelegramError as exc:
+            log.warning("Repeat stopped after %s/%s in %s: %s", sent, count, chat_id, type(exc).__name__)
+            await reply_ui(message, f"⚠️ ارسال بعد از {sent} پیام متوقف شد.")
+        finally:
+            self.repeat_active.discard(chat_id)
 
     async def whisper_help(self, update, ctx):
         chat, m, actor = update.effective_chat, update.effective_message, update.effective_user
