@@ -68,6 +68,15 @@ class FAAdminOnlyTests(unittest.TestCase):
             self.assertEqual(msg.replies, [], command)
         self.assertEqual(self.calls, [])
 
+    def test_role_requests_in_conversation_are_silent_even_on_reply(self):
+        for text in ("مرا ترفیع بزن", "ترفیع بزن لطفاً", "ادمین کن مرا", "مالک گروه کیست؟",
+                     "ویژه کن این شخص را", "ترفیع @ahmad لطفاً"):
+            with self.subTest(text=text):
+                handled, message = self.invoke(text, caller=1)
+                self.assertFalse(handled)
+                self.assertEqual(message.replies, [])
+        self.assertEqual(self.calls, [])
+
     def test_persian_ban_and_unban(self):
         _, m = self.invoke('بن')
         self.assertIn('بن شد', m.replies[0])

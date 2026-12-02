@@ -1,6 +1,7 @@
 """مدیریت و سرگرمی گروه؛ تمام عملیات حساس نیازمند مجوز است."""
 from __future__ import annotations
 
+import re
 import logging
 import os
 import secrets
@@ -90,6 +91,17 @@ _GROUP_ALIASES = sorted(
 )
 
 
+ROLE_COMMANDS = {"promote", "demote", "owner", "unowner", "deputy", "undeputy", "special_add", "special_remove"}
+
+
+def valid_role_args(action, args):
+    if not args:
+        return True
+    if action in {"special_add", "special_remove"} or len(args) != 1:
+        return False
+    return bool(re.fullmatch(r"@[a-zA-Z0-9_]{1,32}|[1-9][0-9]{0,15}", norm(args[0])))
+
+
 def parse_group_text(text: str):
     """یک فرمان بدون اسلش و آرگومان‌هایش را تشخیص می‌دهد؛ خروجیِ نامعتبر None است."""
     value = norm(text)
@@ -97,7 +109,10 @@ def parse_group_text(text: str):
         if value == alias:
             return action, [], alias
         if value.startswith(alias + " "):
-            return action, value[len(alias):].strip().split(), alias
+            args = value[len(alias):].strip().split()
+            if action in ROLE_COMMANDS and not valid_role_args(action, args):
+                return None, [], None
+            return action, args, alias
     return None, [], None
 
 
@@ -131,7 +146,7 @@ class AdvancedHandlers:
         self.last_ai = {}
         self.last_notice = {}
         self.lists = GroupLists(store)
-        self.extras = GroupExtras(store, auth)
+        self.extras = GroupExtras(store, auth, self.has_group_rank)
 
     def active_group(self, update):
         chat = update.effective_chat
@@ -283,6 +298,11 @@ class AdvancedHandlers:
         args = getattr(ctx, "args", None) or []
         mentions = [x for x in args if re.fullmatch(r"@[A-Za-z0-9_]{1,32}", x)]
         replied = getattr(message, "reply_to_message", None)
+        command = norm(message.text or "").split()
+        slash = command[0].split("@")[0].lstrip("/") if command else ""
+        role_action = slash if slash in ROLE_COMMANDS else parse_group_text(message.text or "")[0]
+        if role_action in ROLE_COMMANDS and args and args[0].isdecimal():
+            return int(args[0])
         if not mentions and replied:
             reference = (replied.text or replied.caption or "").strip()
             if re.fullmatch(r"@[A-Za-z0-9_]{1,32}", reference):
@@ -892,7 +912,7 @@ class AdvancedHandlers:
     async def cmd_ping(self, update, ctx):
         if not self.active_group(update) or not update.effective_user:
             return
-        if not await self._has_group_rank(ctx, update.effective_chat.id, update.effective_user.id):
+        if not await self.has_group_rank(ctx, update.effective_chat.id, update.effective_user.id):
             return
         await reply_ui(update.effective_message,
                        "✅ ربـات آنـلاین مـی باشـد!\n\n"
@@ -1246,7 +1266,7 @@ class AdvancedHandlers:
         except TelegramError:
             return False
 
-    async def _has_group_rank(self, ctx, chat_id: int, user_id: int) -> bool:
+    async def has_group_rank(self, ctx, chat_id: int, user_id: int) -> bool:
         if await self._is_telegram_group_admin(ctx, chat_id, user_id):
             return True
         if self.lists.is_deputy(chat_id, user_id):
@@ -1329,7 +1349,7 @@ class AdvancedHandlers:
 
         # قفل استیکر: مدیر تلگرام، مالک افتخاری، معاون و عضو ویژه مجازند.
         if (getattr(m, "sticker", None) and self.store.feature_enabled(chat.id, "sticker_lock")
-                and not await self._has_group_rank(ctx, chat.id, u.id)):
+                and not await self.has_group_rank(ctx, chat.id, u.id)):
             try:
                 bot_perms = await self.gw.bot_permissions(chat.id)
             except Exception:

@@ -11,7 +11,7 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, CommandHandler, ContextTypes,
                           MessageHandler, InlineQueryHandler, filters)
 
-from .advanced_handlers import AdvancedHandlers, parse_group_text
+from .advanced_handlers import AdvancedHandlers, ROLE_COMMANDS, parse_group_text, valid_role_args
 from .member_shortcuts import handle_member_command
 from .membership_gate import MembershipGate
 from .anniversaries import Anniversaries
@@ -149,10 +149,20 @@ class Handlers:
 
     def admin_command(self, func):
         async def guarded(update, ctx):
+            action = func.__name__.removeprefix("cmd_")
+            if action in ROLE_COMMANDS and not valid_role_args(action, ctx.args or []):
+                return
             if await self.allowed_user(update):
                 return await func(update, ctx)
-            if update.effective_chat and update.effective_chat.type in ("group", "supergroup") and func.__name__.startswith("cmd_list_"):
-                await reply_ui(update.effective_message, "⚠️ فهرست فقط برای مدیر واقعی گروه فعال است.")
+        return guarded
+
+    def ranked_command(self, func):
+        async def guarded(update, ctx):
+            chat = update.effective_chat
+            if chat and chat.type in ("group", "supergroup"):
+                if not self.group_ok(chat) or not await self.advanced.has_group_rank(ctx, chat.id, update.effective_user.id):
+                    return
+            return await func(update, ctx)
         return guarded
 
     # ---------------------------------------------------------------- فرمان‌ها
@@ -365,7 +375,7 @@ class Handlers:
             return
         if chat.type in ("group", "supergroup"):
             command = norm(m.text or "")
-            if command == "ادمین شو" or command.startswith("ادمین شو "):
+            if re.fullmatch(r"ادمین شو(?: [0-9]+(?: ماه)?)?", command):
                 await self.timed_admin_access(update, ctx, command)
                 return
         # Owner may set the global Premium pack from private chat.
@@ -406,6 +416,8 @@ class Handlers:
             if await self.advanced.inspect(update, ctx):
                 return
             command = norm(m.text or "")
+            if not await self.advanced.has_group_rank(ctx, chat.id, u.id):
+                return
             if command == "تاریخ ساخت گروه":
                 await self.anniversaries.status(update, ctx)
                 return
@@ -526,6 +538,9 @@ class Handlers:
         data, u, msg = q.data or "", q.from_user, q.message
         if msg and msg.chat.type in ("group", "supergroup") and u:
             self.admin_idle.activity(msg.chat.id, u.id, self.store.now())
+            if data != "join:check" and not await self.advanced.has_group_rank(ctx, msg.chat.id, u.id):
+                await q.answer()
+                return
         if data.startswith(("next:quiz", "next:riddle")):
             await self.advanced.next_question(update, ctx)
             return
@@ -620,17 +635,17 @@ class Handlers:
                                        self.membership.check_message), group=-2)
         for name in BASIC_COMMANDS:
             handler = getattr(self, "cmd_" + name)
-            app.add_handler(CommandHandler(name, handler if name == "id" else self.admin_command(handler)))
+            app.add_handler(CommandHandler(name, self.ranked_command(handler) if name == "id" else self.admin_command(handler)))
         for name in ADVANCED_COMMANDS:
             handler = getattr(self.advanced, "cmd_" + name)
-            app.add_handler(CommandHandler(name, handler if name in ("answer", "stats", "ping") else self.admin_command(handler)))
+            app.add_handler(CommandHandler(name, self.ranked_command(handler) if name in ("answer", "stats", "ping") else self.admin_command(handler)))
         for alias, target in EXTRA_SLASH_ALIASES.items():
             handler = getattr(self.advanced, "cmd_" + target)
-            app.add_handler(CommandHandler(alias, handler if target == "profile" else self.admin_command(handler)))
+            app.add_handler(CommandHandler(alias, self.ranked_command(handler) if target == "profile" else self.admin_command(handler)))
         # group=-1 باعث می‌شود فرمان‌هایی که در گروه اجرا می‌شوند نیز در آمار حساب شوند.
         app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,
                                        self.on_activity), group=-1)
-        app.add_handler(CommandHandler("whisper", self.advanced.extras.whisper_help))
+        app.add_handler(CommandHandler("whisper", self.ranked_command(self.advanced.extras.whisper_help)))
         app.add_handler(InlineQueryHandler(self.advanced.extras.on_inline_query))
         app.add_handler(CallbackQueryHandler(self.on_callback))
         app.add_handler(ChatMemberHandler(self.on_my_member, ChatMemberHandler.MY_CHAT_MEMBER))

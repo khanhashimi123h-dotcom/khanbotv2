@@ -41,7 +41,8 @@ def parse_delete_count(text: str) -> int | None:
 
 
 class GroupExtras:
-    def __init__(self, store, auth):
+    def __init__(self, store, auth, has_group_rank=None):
+        self.has_group_rank = has_group_rank
         self.store = store
         self.auth = auth
         self.repeat_last = {}
@@ -213,7 +214,7 @@ class GroupExtras:
         button = InlineKeyboardMarkup([[
             InlineKeyboardButton(
                 *icon_for_button("✍️ نوشتن نجوا", "WHISPER")[:1],
-                switch_inline_query_current_chat=f"{target.id} ",
+                switch_inline_query_current_chat=f"{chat.id}:{target.id} ",
                 **icon_for_button("✍️ نوشتن نجوا", "WHISPER")[1],
             )
         ]])
@@ -227,7 +228,7 @@ class GroupExtras:
         except BadRequest as error:
             if not any(word in str(error).lower() for word in ("emoji", "entity", "entities")):
                 raise
-            plain_button = InlineKeyboardButton("✍️ نوشتن نجوا", switch_inline_query_current_chat=f"{target.id} ")
+            plain_button = InlineKeyboardButton("✍️ نوشتن نجوا", switch_inline_query_current_chat=f"{chat.id}:{target.id} ")
             await m.reply_text(f"🤫 <b>{prompt}</b>", parse_mode="HTML",
                                reply_markup=InlineKeyboardMarkup([[plain_button]]))
 
@@ -255,13 +256,13 @@ class GroupExtras:
         status = "✓✓ توسط گیرنده باز شد" if opened else "○ هنوز باز نشده"
         return f"🤫 {mention(recipient_id)}، شما یک نجوا از طرف {mention(sender_id)} دارید.\n\n{status}"
 
-    def save_whisper(self, sender_id: int, recipient_id: int, body: str) -> str:
+    def save_whisper(self, chat_id: int, sender_id: int, recipient_id: int, body: str) -> str:
         token = secrets.token_urlsafe(12)
         now = int(time.time())
         self.store.db.execute("DELETE FROM group_whispers WHERE expires_at<?", (now,))
         self.store.db.execute(
-            "INSERT INTO group_whispers(token,sender_id,recipient_id,body,expires_at) VALUES(?,?,?,?,?)",
-            (token, sender_id, recipient_id, body, now+WHISPER_SECONDS),
+            "INSERT INTO group_whispers(chat_id,token,sender_id,recipient_id,body,expires_at) VALUES(?,?,?,?,?,?)",
+            (chat_id, token, sender_id, recipient_id, body, now+WHISPER_SECONDS),
         )
         return token
 
@@ -275,27 +276,32 @@ class GroupExtras:
         if getattr(q, "chat_type", None) in ("private", "channel", "sender"):
             await q.answer([], cache_time=0, is_personal=True)
             return
-        match = re.fullmatch(r"\s*(\d{1,20}|reply:[A-Za-z0-9_-]{16})\s+(.+?)\s*", q.query or "", flags=re.S)
+        match = re.fullmatch(r"\s*(-[1-9][0-9]{0,15}:[1-9][0-9]{0,15}|reply:[A-Za-z0-9_-]{16})\s+(.+?)\s*", q.query or "", flags=re.S)
         if not match:
             await q.answer([], cache_time=0, is_personal=True)
             return
         target = match.group(1)
         if target.startswith("reply:"):
             parent = self.store.db.one(
-                "SELECT sender_id FROM group_whispers WHERE token=? AND recipient_id=? AND expires_at>=?",
+                "SELECT sender_id,chat_id FROM group_whispers WHERE token=? AND recipient_id=? AND expires_at>=?",
                 (target[6:], q.from_user.id, int(time.time())),
             )
             if not parent:
                 await q.answer([], cache_time=0, is_personal=True)
                 return
             recipient = parent["sender_id"]
+            cid = parent["chat_id"]
         else:
-            recipient = int(target)
+            cid, recipient = map(int, target.split(":"))
+        group = self.store.get_group(cid) if cid else None
+        if not group or not group.active or not await self.has_group_rank(ctx, cid, q.from_user.id):
+            await q.answer([], cache_time=0, is_personal=True)
+            return
         body = match.group(2).strip()
         if not 0 < recipient < 2**63 or recipient == q.from_user.id or not body or len(body) > MAX_WHISPER_LEN:
             await q.answer([], cache_time=0, is_personal=True)
             return
-        token = self.save_whisper(q.from_user.id, recipient, body)
+        token = self.save_whisper(cid, q.from_user.id, recipient, body)
         article = InlineQueryResultArticle(
             id=token,
             title="🤫 ارسال نجوا — متن مخفی",
