@@ -25,7 +25,7 @@ class GroupPanel:
         return self.home(chat_id)
 
     def home(self, cid: int) -> Reply:
-        return Reply("پنل گروه\nیک بخش را انتخاب کن.", [
+        return Reply("**┈┅━━⊷⊰ پنل ربات ⊱⊶━━┅┈**\n\n✍دکمه مورد نظر را انتخاب کنید :", [
             [B("🛡 مدیریت", f"g:{cid}:manage"), B("⚙️ تنظیمات", f"g:{cid}:settings")],
             [B("💬 پشتیبانی", f"g:{cid}:support"), B("📖 راهنما", f"g:{cid}:help")],
             [B("❌ بستن پنل", f"g:{cid}:x")],
