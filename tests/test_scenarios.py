@@ -43,8 +43,13 @@ class TestScenarios(Base):
         for row in panel.kb:
             for button in row:
                 page = await self.gp.callback(G1, admin, button["data"])
-                self.assertTrue(page.text)
+                if button["data"].endswith(":x"):
+                    self.assertTrue(page.delete_message)
+                    self.assertFalse(page.text)
+                else:
+                    self.assertTrue(page.text)
                 denied = await self.gp.callback(G1, Actor(72, "عضو"), button["data"])
+                self.assertFalse(denied.delete_message)
                 self.assertFalse(denied.kb)
                 self.assertTrue(denied.alert)
         self.assertEqual((await self.gp.callback(G1, admin, f"g:{G1}:back")).kb, panel.kb)

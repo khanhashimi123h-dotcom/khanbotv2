@@ -81,7 +81,7 @@ class GroupPanel:
             label = "ورود به گروه پشتیبانی" if url else "تماس با سازنده"
             return Reply("💬 پشتیبانی", [[{"text": label, "url": url or SELLER}], back])
         if cmd == "x":
-            return Reply("بسته شد.")
+            return Reply(delete_message=True)
         if cmd == "o":
             return Reply(alert="برای تغییر مقدار، ➖ یا ➕ را بزنید.")
         if cmd in ("t", "n"):

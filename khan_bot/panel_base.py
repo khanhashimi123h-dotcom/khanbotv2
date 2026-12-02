@@ -24,6 +24,7 @@ class Reply:
     kb: list = field(default_factory=list)
     alert: Optional[str] = None
     outs: list = field(default_factory=list)
+    delete_message: bool = False
 
 
 @dataclass

@@ -654,6 +654,15 @@ class Handlers:
                 await q.answer()
                 return
             reply = await self.gpanel.callback(msg.chat.id, self.actor(u), data)
+            if reply.delete_message:
+                try:
+                    await msg.delete()
+                except TelegramError as exc:
+                    if "message to delete not found" not in str(exc).lower():
+                        await q.answer("پاک‌کردن پیام پنل انجام نشد.", show_alert=True)
+                        return
+                await q.answer()
+                return
         elif data.startswith("bt:"):
             chat = msg.chat
             res = await handle_callback_data(self.engine, data, u.id, u.first_name or "", u.username, chat.id,
