@@ -165,7 +165,10 @@ class Handlers:
         async def guarded(update, ctx):
             chat = update.effective_chat
             if chat and chat.type in ("group", "supergroup"):
-                if not self.group_ok(chat) or not await self.advanced.has_group_rank(ctx, chat.id, update.effective_user.id):
+                if not self.group_ok(chat):
+                    return
+                panel_id = func.__name__ in ("cmd_id", "cmd_profile") and self.auth.panel_level(update.effective_user.id) is not None
+                if not panel_id and not await self.advanced.has_group_rank(ctx, chat.id, update.effective_user.id):
                     return
             return await func(update, ctx)
         return guarded
@@ -252,7 +255,7 @@ class Handlers:
             if not await self.allowed_user(update):
                 return
             user_id = str(update.effective_user.id)
-            title = "\nمقام : سازنده ربات" if self.auth.is_owner(update.effective_user.id) else ""
+            title = "\nمقام : مالک ربات" if self.auth.panel_level(update.effective_user.id) is not None else ""
             await self.gw.send_message(update.effective_chat.id, f"🆔 آیدی عددی شما: {user_id}{title}",
                 buttons=[[{"text": "📋 کاپی آیدی", "copy_text": user_id}]])
             return
@@ -474,6 +477,10 @@ class Handlers:
                     "name=excluded.name,username=excluded.username,last_seen=excluded.last_seen",
                     (chat.id, member.id, member.full_name[:80], member.username or "", now, now))
             command = norm(m.text or "")
+            if command in ("آیدی کارت", "ایدی کارت", "کارت آیدی", "کارت ایدی", "ایدی", "آیدی", "id", "profile", "پروفایل", "آیدی عددی"):
+                if self.auth.panel_level(u.id) is not None or await self.advanced.has_group_rank(ctx, chat.id, u.id):
+                    await self.advanced.cmd_profile(update, ctx)
+                return
             if not await self.advanced.has_group_rank(ctx, chat.id, u.id):
                 return
             if command == "تنظیم عنوان" or command.startswith("تنظیم عنوان "):
@@ -510,9 +517,6 @@ class Handlers:
                 return
             if norm(text) in ("نجوا", "whisper"):
                 await self.advanced.extras.whisper_help(update, ctx)
-                return
-            if command in ("آیدی کارت", "ایدی کارت", "کارت آیدی", "کارت ایدی", "ایدی", "آیدی", "id", "profile", "پروفایل", "آیدی عددی"):
-                await self.advanced.cmd_profile(update, ctx)
                 return
             if command and not command.startswith("/"):
                 def reserved(name):

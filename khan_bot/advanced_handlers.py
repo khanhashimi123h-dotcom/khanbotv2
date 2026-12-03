@@ -819,8 +819,8 @@ class AdvancedHandlers:
             status = None
         special = self.store.db.one(
             "SELECT 1 FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
-        if self.auth.is_owner(target):
-            rank = "سازنده ربات"
+        if self.auth.panel_level(target) is not None:
+            rank = "مالک ربات"
         elif status in ("creator", "owner"):
             rank = "مالک"
         elif self.lists.is_deputy(chat.id, target):

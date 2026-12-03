@@ -83,6 +83,9 @@ class UpgradeCommandsTest(unittest.TestCase):
         self.store = Store(self.db)
         self.bot = FakeBot()
         class FakeAuth:
+            def panel_level(_, uid):
+                return {1: "owner", 4: "manager"}.get(uid)
+
             def is_owner(_, uid):
                 return uid == 1
 
@@ -157,10 +160,10 @@ class UpgradeCommandsTest(unittest.TestCase):
         self.assertIn("حسین", reply)
         self.assertIn("شناسه : 2", reply)
         self.assertIn("فعالیت کل : 1", reply)
-        self.assertNotIn("سازنده ربات", reply)
+        self.assertNotIn("مالک ربات", reply)
         own = self.update("ایدی", target=None)
         asyncio.run(self.handlers.cmd_profile(own, NS(bot=self.bot, args=[])))
-        self.assertIn("سازنده ربات", own.effective_message.replies[-1])
+        self.assertIn("مالک ربات", own.effective_message.replies[-1])
 
     def test_non_admin_cannot_read_profile(self):
         up = self.update("آیدی", caller=4)
