@@ -39,7 +39,7 @@ GROUP_TEXT_ALIASES = {
     "ban": ("بن", "مسدود", "ban"),
     "unban": ("رفع بن", "آن بن", "انبن", "رفع مسدودیت", "unban"),
     "promote": ("ادمین", "ادمین کن", "مدیر کن", "ترفیع", "promote"),
-    "demote": ("عزل", "demote"),
+    "demote": ("عزل", "عزل ادمین", "عزل مدیر", "demote"),
     "owner": ("مالک", "owner"),
     "unowner": ("رفع مالک", "سلب مالک", "unowner", "remove owner"),
     "deputy": ("معاون", "معاون کن", "deputy", "set deputy"),
@@ -399,7 +399,12 @@ class AdvancedHandlers:
         if chat.type != "supergroup":
             await reply_ui(m, "⚠️ عزل مدیر در این گروه ممکن نیست.")
             return
-        target = await self._target_id(m, ctx)
+        replied = getattr(m, "reply_to_message", None)
+        author = getattr(replied, "from_user", None)
+        if author and not getattr(ctx, "args", None) and not getattr(replied, "sender_chat", None):
+            target = author.id
+        else:
+            target = await self._target_id(m, ctx)
         if not target:
             await reply_ui(m, "روی پیام مدیر ریپلای کن و «عزل» بنویس. یا /demote آیدی_عددی را بفرست.")
             return
@@ -411,8 +416,10 @@ class AdvancedHandlers:
             honorary_actor = actor.status == "administrator" and self.store.db.one(
                 "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
             if not (is_creator or is_deputy or honorary_actor):
+                await reply_ui(m, "⛔ فرمان عزل برای مالک اصلی، معاون، مالک افتخاری یا سازندهٔ ربات است.")
                 return
             if not (is_creator or bot_creator) and not getattr(actor, "can_promote_members", False):
+                await reply_ui(m, "⛔ حسابت در تلگرام مجوز «افزودن مدیران» ندارد.")
                 return
 
             bot_me = await ctx.bot.get_me()
@@ -444,7 +451,7 @@ class AdvancedHandlers:
             if member.status == "administrator":
                 bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
                 if bot_admin.status != "administrator" or not getattr(bot_admin, "can_promote_members", False):
-                    await reply_ui(m, "⚠️ ربات اجازهٔ عزل این مدیر را ندارد.")
+                    await reply_ui(m, "⚠️ مجوز «افزودن مدیران» برای خود ربات در این گروه فعال نیست.")
                     return
                 # تلگرام برای عزل کامل، تمام مجوزهای مدیریت را False می‌خواهد.
                 await ctx.bot.promote_chat_member(

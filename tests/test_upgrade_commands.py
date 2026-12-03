@@ -123,7 +123,8 @@ class UpgradeCommandsTest(unittest.TestCase):
         self.bot.people[1].status = "member"
         self.bot.people[2].status = "administrator"
         self.bot.people[2].can_be_edited = True
-        up = self.update("عزل")
+        up = self.update("عزل ادمین")
+        up.effective_message.reply_to_message.text = "@another_user"
         asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
         self.assertEqual(len(self.bot.calls), 1)
         self.assertEqual(self.bot.calls[0]["user_id"], 2)
