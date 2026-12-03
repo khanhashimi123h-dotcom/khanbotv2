@@ -379,6 +379,31 @@ class Handlers:
             self.store.set_group_access(chat.id, "approved", self.actor(update.effective_user), (end - today).days)
         await reply_ui(message, f"✅ مدیریت ربات برای {months} ماه از امروز فعال شد.\n📅 تاریخ پایان (میلادی): {end}")
 
+    async def set_admin_title(self, update, ctx):
+        chat, msg, user = update.effective_chat, update.effective_message, update.effective_user
+        words = msg.text.strip().split(maxsplit=2)
+        title = words[2].strip() if len(words) == 3 else ""
+        if not 1 <= len(title) <= 16 or len(title.splitlines()) != 1:
+            await reply_ui(msg, "عنوان را تا ۱۶ حرف بنویس. نمونه: تنظیم عنوان خان")
+            return
+        if chat.type != "supergroup":
+            await reply_ui(msg, "تنظیم عنوان در سوپرگروه قابل استفاده است.")
+            return
+        try:
+            member = await ctx.bot.get_chat_member(chat.id, user.id)
+            if member.status != "administrator" or not member.can_be_edited:
+                await reply_ui(msg, "ربات اجازهٔ تغییر عنوانت را ندارد.")
+                return
+            changed = await ctx.bot.set_chat_administrator_custom_title(
+                chat_id=chat.id, user_id=user.id, custom_title=title)
+        except BadRequest:
+            await reply_ui(msg, "عنوان تغییر نکرد. یک عنوان ساده و بدون ایموجی امتحان کن.")
+            return
+        except TelegramError:
+            await reply_ui(msg, "عنوان تغییر نکرد. دوباره امتحان کن.")
+            return
+        await reply_ui(msg, "✅ عنوانت تغییر کرد." if changed else "عنوان تغییر نکرد.")
+
     async def on_message(self, update: Update, ctx):
         m, chat, u = update.effective_message, update.effective_chat, update.effective_user
         if not m or not u or u.is_bot or chat.type == "channel":
@@ -442,6 +467,9 @@ class Handlers:
                     (chat.id, member.id, member.full_name[:80], member.username or "", now, now))
             command = norm(m.text or "")
             if not await self.advanced.has_group_rank(ctx, chat.id, u.id):
+                return
+            if command == "تنظیم عنوان" or command.startswith("تنظیم عنوان "):
+                await self.set_admin_title(update, ctx)
                 return
             if command == "تاریخ ساخت گروه":
                 await self.anniversaries.status(update, ctx)
