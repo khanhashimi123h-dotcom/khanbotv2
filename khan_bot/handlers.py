@@ -1,6 +1,7 @@
 """اتصال به تلگرام: تبدیل به‌روزرسانی‌ها به رویداد و فرستادن پاسخ‌ها."""
 from __future__ import annotations
 
+from html import escape
 from calendar import monthrange
 from datetime import datetime, timedelta, timezone
 import logging
@@ -555,6 +556,21 @@ class Handlers:
         if c.chat.type in ("group", "supergroup"):
             if c.new_chat_member.status in ("member", "administrator"):
                 self.store.upsert_group(c.chat.id, c.chat.title or "")
+                if c.old_chat_member.status in ("left", "kicked"):
+                    actor = c.from_user
+                    name = escape(actor.full_name)
+                    try:
+                        await ctx.bot.send_message(
+                            chat_id=c.chat.id,
+                            text=f'<a href="tg://user?id={actor.id}">{name}</a>، '
+                                 "برای خرید ربات لطفاً با سازندهٔ ربات ارتباط بگیرید.",
+                            parse_mode="HTML",
+                            reply_markup=to_markup([[{
+                                "text": "💬 تماس با سازنده", "url": SELLER, "style": "primary",
+                            }]]),
+                        )
+                    except TelegramError:
+                        log.warning("Could not send group purchase notice in %s", c.chat.id)
                 await self._notify_pending_access(c.chat)
             else:
                 self.store.set_present(c.chat.id, False)
