@@ -21,7 +21,7 @@ class GroupPanel:
         return await self.auth.is_group_staff(chat_id, uid)   # بررسی تازه در هر بار
 
     def _editable(self, chat_id: int) -> list:
-        return [f for f in REG.features.values() if self.store.feature_admin_edit(chat_id, f.key)]
+        return [f for f in REG.features.values() if f.key != "fun" and self.store.feature_admin_edit(chat_id, f.key)]
 
     async def open(self, chat_id: int, user: Actor) -> Reply:
         if not await self._allowed(chat_id, user.id):
@@ -69,9 +69,10 @@ class GroupPanel:
                     B(f"➖ {label} {value}", f"{prefix}:-", style="danger"),
                     B(f"➕ {label} {value}", f"{prefix}:+", style="success"),
                 ])
-        buttons.append(B("↩️ بازگشت به پنل", f"g:{chat_id}:back", style="primary"))
         kb = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
-        kb[-1:-1] = adjustments
+        kb.extend(adjustments)
+        kb.append([B("↩️ بازگشت به پنل", f"g:{chat_id}:back", style="primary")])
+        kb.append([B("❌ بستن پنل", f"g:{chat_id}:x", style="danger")])
         return Reply("\n".join(lines), kb)
 
     async def callback(self, msg_chat_id: int, user: Actor, data: str) -> Reply:
@@ -194,7 +195,7 @@ class GroupPanel:
         if cmd in ("t", "n"):
             fkey = parts[3] if len(parts) > 3 else ""
             f = REG.features.get(fkey)
-            if not f or not self.store.feature_admin_edit(cid, fkey):   # اجازه هنگام اجرا هم سنجیده می‌شود
+            if not f or fkey == "fun" or not self.store.feature_admin_edit(cid, fkey):   # اجازه هنگام اجرا هم سنجیده می‌شود
                 return Reply(alert="صاحب ربات اجازهٔ تغییر این قابلیت را به مدیران گروه نداده است.")
             if cmd == "t":
                 new = not self.store.feature_enabled(cid, fkey)
