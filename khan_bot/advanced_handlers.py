@@ -412,7 +412,7 @@ class AdvancedHandlers:
                 "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
             if not (is_creator or is_deputy or honorary_actor):
                 return
-            if not is_creator and not getattr(actor, "can_promote_members", False):
+            if not (is_creator or bot_creator) and not getattr(actor, "can_promote_members", False):
                 return
 
             bot_me = await ctx.bot.get_me()

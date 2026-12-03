@@ -119,6 +119,22 @@ class UpgradeCommandsTest(unittest.TestCase):
         self.assertEqual(len(self.bot.calls), 1)
         self.assertEqual(self.bot.calls[0]["user_id"], 2)
 
+    def test_bot_creator_can_demote_editable_admin_as_group_member(self):
+        self.bot.people[1].status = "member"
+        self.bot.people[2].status = "administrator"
+        self.bot.people[2].can_be_edited = True
+        up = self.update("عزل")
+        asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
+        self.assertEqual(len(self.bot.calls), 1)
+        self.assertEqual(self.bot.calls[0]["user_id"], 2)
+        self.assertFalse(self.bot.calls[0]["can_manage_chat"])
+
+        self.bot.people[2].can_be_edited = False
+        up = self.update("عزل")
+        asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
+        self.assertEqual(len(self.bot.calls), 1)
+        self.assertIn("تلگرام اجازه", up.effective_message.replies[-1])
+
     def test_admin_without_promote_permission_cannot_promote(self):
         self.handlers.auth.is_owner = lambda uid: False
         self.bot.people[1] = NS(status="administrator", can_promote_members=False, user=user(1, "مدیر"))
