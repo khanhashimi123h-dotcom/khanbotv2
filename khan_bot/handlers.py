@@ -390,19 +390,27 @@ class Handlers:
             await reply_ui(msg, "تنظیم عنوان در سوپرگروه قابل استفاده است.")
             return
         try:
-            member = await ctx.bot.get_chat_member(chat.id, user.id)
+            caller = await ctx.bot.get_chat_member(chat.id, user.id)
+            if caller.status not in ("administrator", "creator", "owner"):
+                return
+            replied = msg.reply_to_message
+            if replied and (replied.sender_chat or not replied.from_user):
+                await reply_ui(msg, "روی پیام شخصیِ مدیر مورد نظر ریپلای کن.")
+                return
+            target = replied.from_user if replied else user
+            member = caller if target.id == user.id else await ctx.bot.get_chat_member(chat.id, target.id)
             if member.status != "administrator" or not member.can_be_edited:
-                await reply_ui(msg, "ربات اجازهٔ تغییر عنوانت را ندارد.")
+                await reply_ui(msg, "ربات اجازهٔ تغییر عنوان این مدیر را ندارد.")
                 return
             changed = await ctx.bot.set_chat_administrator_custom_title(
-                chat_id=chat.id, user_id=user.id, custom_title=title)
+                chat_id=chat.id, user_id=target.id, custom_title=title)
         except BadRequest:
             await reply_ui(msg, "عنوان تغییر نکرد. یک عنوان ساده و بدون ایموجی امتحان کن.")
             return
         except TelegramError:
             await reply_ui(msg, "عنوان تغییر نکرد. دوباره امتحان کن.")
             return
-        await reply_ui(msg, "✅ عنوانت تغییر کرد." if changed else "عنوان تغییر نکرد.")
+        await reply_ui(msg, "✅ عنوان تغییر کرد." if changed else "عنوان تغییر نکرد.")
 
     async def on_message(self, update: Update, ctx):
         m, chat, u = update.effective_message, update.effective_chat, update.effective_user
