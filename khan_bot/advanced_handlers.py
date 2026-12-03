@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import inspect as _inspect
 import logging
 import secrets
 from html import escape
@@ -133,6 +134,47 @@ def gregorian_to_jalali(gy: int, gm: int, gd: int) -> tuple[int, int, int]:
     return jy, jm, jd
 
 
+_DEMOTE_RIGHTS = (
+    "can_manage_chat", "can_change_info", "can_delete_messages", "can_invite_users",
+    "can_restrict_members", "can_pin_messages", "can_promote_members", "can_manage_video_chats",
+    "can_manage_topics", "can_post_messages", "can_edit_messages", "can_post_stories",
+    "can_edit_stories", "can_delete_stories", "can_manage_direct_messages", "can_manage_tags",
+    "is_anonymous",
+)
+
+
+def _demote_call_args(bot):
+    """همهٔ مجوزها False؛ پارامترهایی که نسخهٔ PTB نصب‌شده نمی‌شناسد از طریق api_kwargs می‌روند."""
+    try:
+        accepted = set(_inspect.signature(bot.promote_chat_member).parameters)
+    except (TypeError, ValueError):
+        accepted = set()
+    direct = {k: False for k in _DEMOTE_RIGHTS if k in accepted}
+    extra = {k: False for k in _DEMOTE_RIGHTS if k not in accepted}
+    if not accepted:
+        direct, extra = {k: False for k in _DEMOTE_RIGHTS}, {}
+    if extra and "api_kwargs" in accepted:
+        direct["api_kwargs"] = extra
+    return direct
+
+
+def _tg_error_text(exc) -> str:
+    """علت خطای تلگرام را تا جای ممکن واضح و همراه متن اصلی پاسخ تلگرام برمی‌گرداند."""
+    raw = str(getattr(exc, "message", "") or exc)
+    low = raw.lower()
+    if "user_creator" in low or "chat owner" in low or "creator" in low:
+        why = "مالک واقعی گروه با ربات قابل تغییر نیست."
+    elif "chat_admin_required" in low or "not enough rights" in low or "rights_forbidden" in low \
+            or "user_admin_invalid" in low or "admin_rights" in low:
+        why = ("تلگرام اجازهٔ تغییر مقام این مدیر را به ربات نداد. معمولاً یعنی مدیر را شخص دیگری ارتقا داده "
+               "یا مجوز «افزودن مدیران» ربات کافی نیست.")
+    elif "participant" in low or "user not found" in low or "user_id_invalid" in low:
+        why = "این شخص در گروه پیدا نشد."
+    else:
+        why = "تلگرام درخواست را رد کرد."
+    return f"{why}\nپاسخ تلگرام: {escape(raw, quote=False)}"
+
+
 class AdvancedHandlers:
     def __init__(self, store, auth, gw):
         self.store, self.auth, self.gw = store, auth, gw
@@ -156,6 +198,15 @@ class AdvancedHandlers:
         if not await self.auth.is_group_staff(update.effective_chat.id, update.effective_user.id):
             return False  # اعضای عادی هیچ پاسخی نمی‌گیرند
         return True
+
+    async def _admin_or_owner(self, update):
+        """سازندهٔ ربات (auth.is_owner) بدون ادمین‌بودن در گروه هم مجاز است؛ بقیه مثل قبل."""
+        if not self.active_group(update):
+            return False
+        user = update.effective_user
+        if user and self.auth.is_owner(user.id):
+            return True
+        return await self._admin(update)
 
     async def cmd_invite_panel(self, update, ctx):
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -288,7 +339,6 @@ class AdvancedHandlers:
             await reply_ui(m, "❌ رفع بن انجام نشد.")
 
     async def _target_id(self, message, ctx):
-        import re
         args = getattr(ctx, "args", None) or []
         mentions = [x for x in args if re.fullmatch(r"@[A-Za-z0-9_]{1,32}", x)]
         replied = getattr(message, "reply_to_message", None)
@@ -297,10 +347,6 @@ class AdvancedHandlers:
         role_action = slash if slash in ROLE_COMMANDS else parse_group_text(message.text or "")[0]
         if role_action in ROLE_COMMANDS and args and args[0].isdecimal():
             return int(args[0])
-        if not mentions and replied:
-            reference = (replied.text or replied.caption or "").strip()
-            if re.fullmatch(r"@[A-Za-z0-9_]{1,32}", reference):
-                mentions = [reference]
         if mentions:
             username = mentions[0][1:].lower()
             chat_id = message.chat_id
@@ -327,9 +373,11 @@ class AdvancedHandlers:
                 except TelegramError:
                     continue
             return None
-        replied = getattr(message, "reply_to_message", None)
-        if replied and getattr(replied, "from_user", None):
-            return replied.from_user.id
+        # ریپلای: هدف همیشه نویسندهٔ واقعی پیام است؛ یوزرنیمِ نوشته‌شده داخل متن پیام هدف نمی‌شود.
+        if replied:
+            author = getattr(replied, "from_user", None)
+            if author and not getattr(replied, "sender_chat", None):
+                return author.id
         if args and args[0].isdigit():
             return int(args[0])
         words = norm(message.text or "").split()
@@ -393,7 +441,7 @@ class AdvancedHandlers:
 
     async def cmd_demote(self, update, ctx):
         """عزل ادمین واقعی و حذف عنوان افتخاری مالک (نه مالک اصلی تلگرام)."""
-        if not await self._admin(update):
+        if not await self._admin_or_owner(update):
             return
         m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
         if chat.type != "supergroup":
@@ -408,85 +456,117 @@ class AdvancedHandlers:
         if not target:
             await reply_ui(m, "روی پیام مدیر ریپلای کن و «عزل» بنویس. یا /demote آیدی_عددی را بفرست.")
             return
+        sudo = bool(self.auth.is_owner(caller.id))
         try:
-            actor = await ctx.bot.get_chat_member(chat.id, caller.id)
-            is_creator = actor.status in ("creator", "owner")
-            bot_creator = self.auth.is_owner(caller.id)
-            is_deputy = bot_creator or (actor.status == "administrator" and self.lists.is_deputy(chat.id, caller.id))
-            honorary_actor = actor.status == "administrator" and self.store.db.one(
-                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
-            if not (is_creator or is_deputy or honorary_actor):
+            actor = None
+            try:
+                actor = await ctx.bot.get_chat_member(chat.id, caller.id)
+            except TelegramError:
+                if not sudo:
+                    raise
+            is_creator = bool(actor and actor.status in ("creator", "owner"))
+            is_admin = bool(actor and actor.status == "administrator")
+            is_deputy = is_admin and bool(self.lists.is_deputy(chat.id, caller.id))
+            honorary_actor = is_admin and bool(self.store.db.one(
+                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id)))
+            if not (sudo or is_creator or is_deputy or honorary_actor):
                 await reply_ui(m, "⛔ فرمان عزل برای مالک اصلی، معاون، مالک افتخاری یا سازندهٔ ربات است.")
                 return
-            if not (is_creator or bot_creator) and not getattr(actor, "can_promote_members", False):
+            if not (sudo or is_creator) and not getattr(actor, "can_promote_members", False):
                 await reply_ui(m, "⛔ حسابت در تلگرام مجوز «افزودن مدیران» ندارد.")
                 return
+            privileged = sudo or is_creator or is_deputy
 
             bot_me = await ctx.bot.get_me()
             if target in (caller.id, bot_me.id):
                 await reply_ui(m, "❌ نمی‌توانی خودت یا خود ربات را با این فرمان عزل کنی.")
                 return
-            member = await ctx.bot.get_chat_member(chat.id, target)
+            try:
+                member = await ctx.bot.get_chat_member(chat.id, target)
+            except TelegramError as exc:
+                log.warning("demote: get_chat_member(target=%s) failed: %s", target, exc)
+                await reply_ui(m, "❌ وضعیت این شخص از تلگرام گرفته نشد.\n" + _tg_error_text(exc))
+                return
             if member.status in ("creator", "owner"):
                 await reply_ui(m, "⛔ مالک واقعی تلگرام با ربات قابل عزل نیست؛ انتقال مالکیت فقط توسط خودش انجام می‌شود.")
                 return
-            if self.lists.is_deputy(chat.id, target):
+            target_is_deputy = bool(self.lists.is_deputy(chat.id, target))
+            if target_is_deputy and not sudo:
                 await reply_ui(m, "⛔ برای عزل معاون، مالک اصلی باید ابتدا «رفع معاون» کند.")
                 return
-
             honorary = self.store.db.one(
-                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
-                (chat.id, target),
-            )
-            if honorary and not (is_creator or is_deputy):
+                "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
+            if honorary and not privileged:
                 await reply_ui(m, "⛔ عزل مالک افتخاری فقط با فرمان مالک واقعی یا معاون انجام می‌شود.")
                 return
-            if member.status != "administrator" and not honorary:
+            tg_admin = member.status == "administrator"
+            if not tg_admin and not honorary and not (sudo and target_is_deputy):
                 await reply_ui(m, "ℹ️ این شخص ادمین یا مالک افتخاری نیست.")
                 return
-            if member.status == "administrator" and getattr(member, "can_be_edited", True) is False:
-                await reply_ui(m, "⛔ تلگرام اجازهٔ عزل این مدیر را به ربات نداده است. مالک اصلی می‌تواند از تنظیمات گروه، بخش مدیران، او را عزل کند.")
-                return
 
-            if member.status == "administrator":
+            if tg_admin:
                 bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)
-                if bot_admin.status != "administrator" or not getattr(bot_admin, "can_promote_members", False):
+                bot_can_promote = bot_admin.status == "administrator" and bool(getattr(bot_admin, "can_promote_members", False))
+                can_be_edited = getattr(member, "can_be_edited", None)
+                log.info("demote: chat=%s caller=%s sudo=%s target=%s target_status=%s can_be_edited=%s bot_can_promote=%s",
+                         chat.id, caller.id, sudo, target, member.status, can_be_edited, bot_can_promote)
+                if not bot_can_promote:
                     await reply_ui(m, "⚠️ مجوز «افزودن مدیران» برای خود ربات در این گروه فعال نیست.")
                     return
-                # تلگرام برای عزل کامل، تمام مجوزهای مدیریت را False می‌خواهد.
-                await ctx.bot.promote_chat_member(
-                    chat_id=chat.id, user_id=target,
-                    can_manage_chat=False, can_change_info=False,
-                    can_delete_messages=False, can_invite_users=False,
-                    can_restrict_members=False, can_pin_messages=False,
-                    can_promote_members=False, can_manage_video_chats=False,
-                    can_manage_topics=False, can_post_messages=False,
-                    can_edit_messages=False, can_post_stories=False,
-                    can_edit_stories=False, can_delete_stories=False,
-                    can_manage_direct_messages=False, can_manage_tags=False,
-                    is_anonymous=False,
-                )
+                if can_be_edited is False:
+                    await reply_ui(m, "⛔ تلگرام برای این مدیر can_be_edited=false گزارش کرده؛ یعنی ربات اجازهٔ ویرایش او را ندارد. "
+                                      "معمولاً یعنی این مدیر را ربات ارتقا نداده یا مدیر دیگری او را ساخته. "
+                                      "مالک گروه باید از تنظیمات گروه، بخش مدیران، او را عزل کند. عنوان‌های ربات تغییری نکردند.")
+                    return
+                try:
+                    ok = await ctx.bot.promote_chat_member(
+                        chat_id=chat.id, user_id=target, **_demote_call_args(ctx.bot))
+                except TelegramError as exc:
+                    log.warning("demote failed chat=%s target=%s: %s: %s", chat.id, target, type(exc).__name__, exc)
+                    await reply_ui(m, "❌ عزل انجام نشد. عنوان‌های ربات تغییری نکردند.\n" + _tg_error_text(exc))
+                    return
+                if not ok:
+                    await reply_ui(m, "❌ تلگرام عزل را تأیید نکرد. عنوان‌های ربات تغییری نکردند.")
+                    return
+                try:
+                    after = await ctx.bot.get_chat_member(chat.id, target)
+                    if after.status == "administrator":
+                        log.warning("demote: telegram returned ok but target %s is still administrator in %s", target, chat.id)
+                        await reply_ui(m, "❌ تلگرام درخواست را پذیرفت ولی شخص هنوز مدیر است؛ عزل کامل نشد. عنوان‌های ربات تغییری نکردند.")
+                        return
+                except TelegramError as exc:
+                    log.info("demote: post-check failed for %s: %s", target, exc)
 
             if honorary:
                 self.store.db.execute(
-                    "DELETE FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
-                    (chat.id, target),
-                )
-            await reply_ui(m, f"✅ کاربر {target} از مقام مدیریتی عزل شد.")
+                    "DELETE FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
+            if sudo and target_is_deputy:
+                self.store.db.execute("DELETE FROM group_deputies WHERE chat_id=? AND user_id=?", (chat.id, target))
+            if tg_admin:
+                await reply_ui(m, f"✅ کاربر {target} از مدیریت تلگرام عزل شد.")
+            else:
+                await reply_ui(m, f"✅ عنوان ربات برای {target} برداشته شد؛ او ادمین تلگرام نبود.")
         except TelegramError as exc:
-            log.warning("demote failed: %s", type(exc).__name__)
-            await reply_ui(m, "❌ عزل انجام نشد. ربات ممکن است مجوز کافی برای عزل این ادمین را نداشته باشد.")
+            log.warning("demote failed: %s: %s", type(exc).__name__, exc)
+            await reply_ui(m, "❌ عزل انجام نشد.\n" + _tg_error_text(exc))
         except Exception:
             log.exception("demote")
             await reply_ui(m, "❌ خطای غیرمنتظره هنگام اجرای عزل.")
 
     async def _role_permission(self, update, ctx):
         """Return real Telegram ownership and deputy-level bot authority."""
-        member = await ctx.bot.get_chat_member(update.effective_chat.id, update.effective_user.id)
-        creator = member.status in ("creator", "owner")
-        deputy = member.status == "administrator" and self.lists.is_deputy(
-            update.effective_chat.id, update.effective_user.id)
-        return creator, deputy or self.auth.is_owner(update.effective_user.id)
+        uid = update.effective_user.id
+        sudo = bool(self.auth.is_owner(uid))
+        try:
+            member = await ctx.bot.get_chat_member(update.effective_chat.id, uid)
+        except TelegramError:
+            if not sudo:
+                raise
+            member = None
+        creator = bool(member and member.status in ("creator", "owner"))
+        deputy = bool(member and member.status == "administrator" and self.lists.is_deputy(
+            update.effective_chat.id, uid))
+        return creator, deputy or sudo
 
     async def cmd_deputy(self, update, ctx):
         """Only the real Telegram group creator can select exactly one deputy."""
@@ -549,7 +629,7 @@ class AdvancedHandlers:
 
     async def cmd_unowner(self, update, ctx):
         """Remove honorary owner role; it never removes actual Telegram ownership."""
-        if not await self._admin(update):
+        if not await self._admin_or_owner(update):
             return
         m, chat = update.effective_message, update.effective_chat
         try:
