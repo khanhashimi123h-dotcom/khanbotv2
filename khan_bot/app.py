@@ -65,7 +65,6 @@ def main():
     h = Handlers(store, auth, engine, Panel(engine, gw), GroupPanel(store, engine), gw)
     h.register(app)
     app.job_queue.run_repeating(h.anniversaries.check, interval=900, first=10, name="group-anniversaries")
-    app.job_queue.run_repeating(h.admin_idle.check, interval=900, first=5, name="admin-idle-reminders")
     logging.getLogger("khan_bot").info("%s آماده است؛ در تلگرام /panel را بفرستید.", BOT_NAME)
     # Python 3.14: به جای تکیه بر ایجاد خودکار event loop، صریحاً آن را بساز.
     loop = asyncio.new_event_loop()

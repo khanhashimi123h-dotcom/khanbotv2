@@ -16,7 +16,6 @@ from .advanced_handlers import AdvancedHandlers, ROLE_COMMANDS, parse_group_text
 from .member_shortcuts import handle_member_command
 from .membership_gate import MembershipGate
 from .anniversaries import Anniversaries
-from .admin_idle import AdminIdle
 from .media_convert import convert_reply
 from .group_features import activity_top, activity_top_adds, activity_stats, record_activity, record_group_event, message_kinds
 from .message_style import reply_ui, format_message
@@ -94,7 +93,6 @@ class Handlers:
     def __init__(self, store, auth, engine, panel: Panel, gpanel: GroupPanel, gw):
         self.store, self.auth, self.engine, self.panel, self.gpanel, self.gw = store, auth, engine, panel, gpanel, gw
         self.anniversaries = Anniversaries(store)
-        self.admin_idle = AdminIdle(store)
         self.membership = MembershipGate(self)
         self.advanced = AdvancedHandlers(store, auth, gw)
         restore_pack(store.db)  # Keep the pack after Railway restarts.
@@ -327,7 +325,6 @@ class Handlers:
             await self._notify_pending_access(chat)
             return
         with self.store.db.tx():
-            self.admin_idle.activity(chat.id, u.id, int((m.edit_date or m.date).timestamp()))
             record_activity(self.store, chat.id, u.id, u.full_name or str(u.id), u.username or "",
                             timestamp=int(m.date.timestamp()) if m.date else None, kinds=message_kinds(m))
             self.advanced.extras.record(chat.id, m.message_id, int(m.date.timestamp()))
@@ -672,7 +669,6 @@ class Handlers:
             await self.start_page(q, lang, page)
             return
         if msg and msg.chat.type in ("group", "supergroup") and u:
-            self.admin_idle.activity(msg.chat.id, u.id, self.store.now())
             if data != "join:check" and not await self.advanced.has_group_rank(ctx, msg.chat.id, u.id):
                 await q.answer()
                 return

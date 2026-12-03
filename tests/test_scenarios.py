@@ -40,7 +40,6 @@ class TestScenarios(Base):
 
         h = Handlers.__new__(Handlers)
         h.store, h.gw, h.gpanel, h.auth = self.store, self.gw, self.gp, self.auth
-        h.admin_idle = Mock()
         h.advanced = NS(has_group_rank=AsyncMock(return_value=True))
         chat = NS(id=G1, title="گروه", type="supergroup")
         first, second = [NS(id=uid, full_name=str(uid), is_bot=False) for uid in (71, 72)]
