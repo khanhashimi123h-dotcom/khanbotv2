@@ -438,7 +438,7 @@ class AdvancedHandlers:
                 await reply_ui(m, "ℹ️ این شخص ادمین یا مالک افتخاری نیست.")
                 return
             if member.status == "administrator" and getattr(member, "can_be_edited", True) is False:
-                await reply_ui(m, "⛔ تلگرام به این ربات اجازهٔ تغییر مقام این ادمین را نمی‌دهد.")
+                await reply_ui(m, "⛔ تلگرام اجازهٔ عزل این مدیر را به ربات نداده است. مالک اصلی می‌تواند از تنظیمات گروه، بخش مدیران، او را عزل کند.")
                 return
 
             if member.status == "administrator":
@@ -559,7 +559,7 @@ class AdvancedHandlers:
             row = self.store.db.one("SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?",
                                     (chat.id, target))
             if not row:
-                await reply_ui(m, "ℹ️ این شخص مالک افتخاری ربات نیست.")
+                await reply_ui(m, "ℹ️ این شخص عنوان مالک افتخاری ربات ندارد. برای برداشتن مقام ادمین از «عزل» استفاده کن.")
                 return
             self.store.db.execute("DELETE FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
             await reply_ui(m, f"✅ مالکیت افتخاری {target} برداشته شد؛ اگر ادمین تلگرام باشد، مدیر باقی می‌ماند.")
