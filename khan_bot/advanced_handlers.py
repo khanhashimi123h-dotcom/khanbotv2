@@ -527,6 +527,9 @@ class AdvancedHandlers:
                 await reply_ui(m, "ℹ️ معاون برای این گروه تعیین نشده است.")
                 return
             target = await self._target_id(m, ctx)
+            if target is None and (getattr(ctx, "args", None) or m.reply_to_message):
+                await reply_ui(m, "⚠️ شخص مشخص‌شده پیدا نشد.")
+                return
             if target and target != existing:
                 await reply_ui(m, "⚠️ این شخص معاون فعلی نیست.")
                 return

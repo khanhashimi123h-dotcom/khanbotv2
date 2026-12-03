@@ -122,6 +122,30 @@ class FAAdminOnlyTests(unittest.TestCase):
         self.assertIn('اول عضو', m.replies[-1])
         self.assertEqual(self.db.one('SELECT COUNT(*) n FROM group_honorary_roles')['n'], 0)
 
+    def test_deputy_and_honorary_owner_lifecycle(self):
+        self.invoke("معاون", caller=7, target=6)
+        self.assertIsNone(self.adv.lists.deputy_id(-44))
+        self.invoke("معاون", target=6)
+        self.invoke("معاون", target=7)
+        self.assertEqual(self.adv.lists.deputy_id(-44), 6)
+
+        self.bot.people[2].status = "administrator"
+        self.invoke("مالک", caller=6, target=2)
+        sql = "SELECT 1 FROM group_honorary_roles WHERE chat_id=-44 AND user_id=2"
+        self.assertTrue(self.db.one(sql))
+        self.invoke("رفع مالک", caller=7, target=2)
+        self.assertTrue(self.db.one(sql))
+        self.invoke("رفع مالک", caller=6, target=2)
+        self.assertIsNone(self.db.one(sql))
+        self.assertEqual(self.bot.people[2].status, "administrator")
+
+        self.invoke("رفع معاون", caller=6, target=None)
+        self.invoke("رفع معاون", target=7)
+        self.assertEqual(self.adv.lists.deputy_id(-44), 6)
+        self.invoke("رفع معاون", target=None)
+        self.assertIsNone(self.adv.lists.deputy_id(-44))
+        self.assertEqual(self.bot.people[6].status, "administrator")
+
     def test_promote_uses_phrase(self):
         _, m = self.invoke('ترفیع')
         self.assertIn('ارتقا یافت', m.replies[-1])

@@ -190,8 +190,7 @@ class Handlers:
 
     async def cmd_panel(self, update: Update, ctx):
         if update.effective_chat.type != "private":
-            await reply_ui(update.effective_message, "پنل مدیریت را فقط در چت خصوصی با ربات می‌توانید باز کنید.")
-            return
+            return await self.cmd_group_settings(update, ctx)
         await self.show(update, await self.panel.open(self.actor(update.effective_user)))
 
     async def cmd_cancel(self, update: Update, ctx):
