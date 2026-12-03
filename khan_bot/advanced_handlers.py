@@ -363,7 +363,7 @@ class AdvancedHandlers:
             if member.status in ("creator", "owner", "administrator"):
                 await self.lists.duplicate_role(update, ctx, member.user, "مدیر")
                 return
-            if not creator and not getattr(actor, "can_promote_members", False):
+            if not (creator or bot_creator) and not getattr(actor, "can_promote_members", False):
                 return
             bot_me = await ctx.bot.get_me()
             bot_admin = await ctx.bot.get_chat_member(chat.id, bot_me.id)

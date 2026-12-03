@@ -84,7 +84,7 @@ class UpgradeCommandsTest(unittest.TestCase):
                 return uid == 1
 
             async def is_group_staff(_, chat_id, uid):
-                return self.bot.people[uid].status in ('creator', 'owner', 'administrator')
+                return _.is_owner(uid) or self.bot.people[uid].status in ('creator', 'owner', 'administrator')
         self.handlers = AdvancedHandlers(self.store, FakeAuth(), NS())
         self.chat = NS(id=-111, type="supergroup", title="گروه آزمون")
         self.store.upsert_group(self.chat.id, self.chat.title)
@@ -112,7 +112,15 @@ class UpgradeCommandsTest(unittest.TestCase):
         self.assertEqual(self.bot.calls, [])
         self.assertEqual(up.effective_message.replies, [])
 
+    def test_bot_creator_can_promote_as_group_member(self):
+        self.bot.people[1].status = "member"
+        up = self.update("ترفیع")
+        asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
+        self.assertEqual(len(self.bot.calls), 1)
+        self.assertEqual(self.bot.calls[0]["user_id"], 2)
+
     def test_admin_without_promote_permission_cannot_promote(self):
+        self.handlers.auth.is_owner = lambda uid: False
         self.bot.people[1] = NS(status="administrator", can_promote_members=False, user=user(1, "مدیر"))
         up = self.update("ادمین کن")
         asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
