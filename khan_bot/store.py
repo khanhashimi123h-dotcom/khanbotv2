@@ -139,10 +139,16 @@ class Store:
 
     # ------------------------------------------------------------ گروه‌ها
     def is_bot_admin(self, chat_id, user_id):
-        return self.db.one("SELECT 1 FROM group_bot_admins WHERE chat_id=? AND user_id=?", (chat_id, user_id)) is not None
+        return self.db.one("SELECT 1 FROM group_bot_admins WHERE chat_id=? AND user_id=? AND (expires_at IS NULL OR expires_at>?)",
+                           (chat_id, user_id, self.now())) is not None
 
-    def add_bot_admin(self, chat_id, user_id):
-        self.db.execute("INSERT OR IGNORE INTO group_bot_admins VALUES (?,?)", (chat_id, user_id))
+    def add_bot_admin(self, chat_id, user_id, *, expires_at=None):
+        self.db.execute(
+            "INSERT INTO group_bot_admins(chat_id,user_id,expires_at) VALUES (?,?,?) "
+            "ON CONFLICT(chat_id,user_id) DO UPDATE SET expires_at=excluded.expires_at "
+            "WHERE group_bot_admins.expires_at IS NOT NULL",
+            (chat_id, user_id, expires_at))
+
 
     def bind_command_message(self, chat_id, message_id, user_id):
         self.db.execute("INSERT INTO command_messages VALUES(?,?,?)", (chat_id, message_id, user_id))

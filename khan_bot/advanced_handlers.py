@@ -94,6 +94,8 @@ ROLE_COMMANDS = {"addadmin", "promote", "demote", "owner", "unowner", "deputy", 
 def valid_role_args(action, args):
     if not args:
         return True
+    if action == "promote" and len(args) == 2 and norm(args[1]) == "روز":
+        return bool(re.fullmatch(r"[0-9]{1,3}", norm(args[0])))
     if action in {"special_add", "special_remove"} or len(args) != 1:
         return False
     return bool(re.fullmatch(r"@[a-zA-Z0-9_]{1,32}|[1-9][0-9]{0,15}", norm(args[0])))
@@ -410,7 +412,18 @@ class AdvancedHandlers:
                 "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
             if not (creator or deputy or honorary_actor or bot_creator):
                 return
-            target = await self._target_id(m, ctx)
+            args = getattr(ctx, "args", None) or []
+            days = None
+            if not telegram and len(args) == 2:
+                days = int(norm(args[0]))
+                if not 1 <= days <= 365:
+                    await reply_ui(m, "مدت را از ۱ تا ۳۶۵ روز بنویس.")
+                    return
+                replied = getattr(m, "reply_to_message", None)
+                author = getattr(replied, "from_user", None)
+                target = author.id if author and not getattr(replied, "sender_chat", None) else None
+            else:
+                target = await self._target_id(m, ctx)
             if not target:
                 await reply_ui(m, "روی پیام عضو ریپلای کن و فرمان را دوباره بفرست.")
                 return
@@ -419,8 +432,16 @@ class AdvancedHandlers:
                 await reply_ui(m, "این شخص باید عضو فعال گروه باشد.")
                 return
             if not telegram:
-                self.store.add_bot_admin(chat.id, target)
-                await reply_ui(m, "✅ عضو به مدیر ربات ارتقا یافت.")
+                expires_at = self.store.now() + days * 86400 if days else None
+                self.store.add_bot_admin(chat.id, target, expires_at=expires_at)
+                row = self.store.db.one("SELECT expires_at FROM group_bot_admins WHERE chat_id=? AND user_id=?",
+                                        (chat.id, target))
+                if days and row["expires_at"] is None:
+                    await reply_ui(m, "این عضو از قبل مدیر دائمی ربات است.")
+                elif days:
+                    await reply_ui(m, f"✅ عضو برای {days} روز مدیر ربات شد.")
+                else:
+                    await reply_ui(m, "✅ عضو به مدیر ربات ارتقا یافت.")
                 return
             if member.status == "administrator":
                 self.store.add_bot_admin(chat.id, target)
