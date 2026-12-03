@@ -391,6 +391,15 @@ class Handlers:
             return
         if chat.type in ("group", "supergroup"):
             command = norm(m.text or "")
+            if command == "خروج ربات":
+                if self.auth.is_owner(u.id):
+                    try:
+                        await ctx.bot.leave_chat(chat.id)
+                    except TelegramError:
+                        await reply_ui(m, "⚠️ خروج ربات انجام نشد. دوباره امتحان کن.")
+                    else:
+                        self.store.set_present(chat.id, False)
+                return
             if command == "ادمین نباش" or re.fullmatch(r"ادمین شو(?: [0-9]+(?: ماه)?)?", command):
                 await self.timed_admin_access(update, ctx, command)
                 return
