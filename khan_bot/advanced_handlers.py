@@ -564,7 +564,7 @@ class AdvancedHandlers:
             if tg_admin:
                 await reply_ui(m, f"✅ کاربر {target} از مدیریت تلگرام عزل شد.")
             else:
-                await reply_ui(m, f"✅ عنوان ربات برای {target} برداشته شد؛ او ادمین تلگرام نبود.")
+                await reply_ui(m, f"✅ عنوان ربات برای {target} برداشته شد.")
         except TelegramError as exc:
             log.warning("demote failed: %s: %s", type(exc).__name__, exc)
             await reply_ui(m, "❌ عزل انجام نشد.\n" + _tg_error_text(exc))
