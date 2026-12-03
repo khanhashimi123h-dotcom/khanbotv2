@@ -46,7 +46,7 @@ class MembershipGate:
                 notice = "بررسی عضویت فعلاً ممکن نیست."
             await q.answer(notice, show_alert=True)
             return
-        if not await self.handlers.auth.is_group_staff(chat.id, q.from_user.id):
+        if not await self.handlers.auth.can_edit_group_settings(chat.id, q.from_user.id):
             await q.answer("فقط مدیران همین گروه دسترسی دارند.", show_alert=True)
             return
         await q.answer()
@@ -70,7 +70,7 @@ class MembershipGate:
         cfg = self.current(chat.id)
         if not (setup or cfg) or not self.handlers.group_ok(chat):
             return
-        if await self.handlers.auth.is_group_staff(chat.id, user.id):
+        if await self.handlers.auth.can_edit_group_settings(chat.id, user.id):
             if setup:
                 await self.configure(m, chat.id, user, command, ctx)
                 raise ApplicationHandlerStop

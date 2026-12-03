@@ -45,8 +45,11 @@ class FakeBot:
     async def get_chat_member(self, chat_id, uid):
         return self.people[uid]
 
-    async def promote_chat_member(self, **kwargs):
+    async def promote_chat_member(self, *, can_manage_chat=False, **kwargs):
+        kwargs["can_manage_chat"] = can_manage_chat
+        self.people[kwargs["user_id"]].status = "administrator" if can_manage_chat else "member"
         self.calls.append(kwargs)
+        return True
 
     async def get_user_profile_photos(self, uid, limit=1):
         return NS(total_count=0, photos=[])
@@ -98,7 +101,7 @@ class UpgradeCommandsTest(unittest.TestCase):
         return NS(effective_message=m, effective_chat=self.chat, effective_user=self.bot.people[caller].user)
 
     def test_persian_promote_by_owner_succeeds(self):
-        up = self.update("ادمین کن")
+        up = self.update("افزودن ادمین")
         ctx = NS(bot=self.bot, args=[])
         done = asyncio.run(self.handlers.maybe_persian(up, ctx))
         self.assertTrue(done)
@@ -114,7 +117,7 @@ class UpgradeCommandsTest(unittest.TestCase):
 
     def test_bot_creator_can_promote_as_group_member(self):
         self.bot.people[1].status = "member"
-        up = self.update("ترفیع")
+        up = self.update("افزودن ادمین")
         asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
         self.assertEqual(len(self.bot.calls), 1)
         self.assertEqual(self.bot.calls[0]["user_id"], 2)
@@ -130,16 +133,17 @@ class UpgradeCommandsTest(unittest.TestCase):
         self.assertEqual(self.bot.calls[0]["user_id"], 2)
         self.assertFalse(self.bot.calls[0]["can_manage_chat"])
 
+        self.bot.people[2].status = "administrator"
         self.bot.people[2].can_be_edited = False
         up = self.update("عزل")
         asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
         self.assertEqual(len(self.bot.calls), 1)
-        self.assertIn("تلگرام اجازه", up.effective_message.replies[-1])
+        self.assertIn("ربات اجازه", up.effective_message.replies[-1])
 
     def test_admin_without_promote_permission_cannot_promote(self):
         self.handlers.auth.is_owner = lambda uid: False
         self.bot.people[1] = NS(status="administrator", can_promote_members=False, user=user(1, "مدیر"))
-        up = self.update("ادمین کن")
+        up = self.update("افزودن ادمین")
         asyncio.run(self.handlers.maybe_persian(up, NS(bot=self.bot, args=[])))
         self.assertEqual(self.bot.calls, [])
         self.assertEqual(up.effective_message.replies, [])

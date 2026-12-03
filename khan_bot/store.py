@@ -138,6 +138,12 @@ class Store:
         return fmt_time(ts, self.tz)
 
     # ------------------------------------------------------------ گروه‌ها
+    def is_bot_admin(self, chat_id, user_id):
+        return self.db.one("SELECT 1 FROM group_bot_admins WHERE chat_id=? AND user_id=?", (chat_id, user_id)) is not None
+
+    def add_bot_admin(self, chat_id, user_id):
+        self.db.execute("INSERT OR IGNORE INTO group_bot_admins VALUES (?,?)", (chat_id, user_id))
+
     def bind_command_message(self, chat_id, message_id, user_id):
         self.db.execute("INSERT INTO command_messages VALUES(?,?,?)", (chat_id, message_id, user_id))
 

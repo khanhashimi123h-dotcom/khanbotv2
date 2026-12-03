@@ -147,9 +147,9 @@ class FAAdminOnlyTests(unittest.TestCase):
         self.assertEqual(self.bot.people[6].status, "administrator")
 
     def test_promote_uses_phrase(self):
-        _, m = self.invoke('ترفیع')
-        self.assertIn('ارتقا یافت', m.replies[-1])
-        self.assertEqual(self.bot.calls[-1]['user_id'], 2)
+        self.invoke("ترفیع")
+        self.assertTrue(self.store.is_bot_admin(-44, 2))
+        self.assertEqual(self.bot.calls, [])
 
     def test_fun_quiz_and_riddle_admin_only(self):
         for command in ('سرگرمی', 'چیستان'):

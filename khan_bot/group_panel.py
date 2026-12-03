@@ -18,7 +18,7 @@ class GroupPanel:
         self.store, self.engine, self.auth = store, engine, engine.auth
 
     async def _allowed(self, chat_id: int, uid: int) -> bool:
-        return await self.auth.is_group_staff(chat_id, uid)   # بررسی تازه در هر بار
+        return await self.auth.can_edit_group_settings(chat_id, uid)   # بررسی تازه در هر بار
 
     def _editable(self, chat_id: int) -> list:
         return [f for f in REG.features.values() if f.key != "fun" and self.store.feature_admin_edit(chat_id, f.key)]

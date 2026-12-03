@@ -64,6 +64,9 @@ class Auth:
 
     async def is_group_staff(self, chat_id: int, uid: int) -> bool:
         """مدیر/مالک گروه (بررسی تازه، بدون حافظهٔ میانی)، یا صاحب/مدیر ربات."""
+        return (chat_id < 0 and self.store.is_bot_admin(chat_id, uid)) or await self.can_edit_group_settings(chat_id, uid)
+
+    async def can_edit_group_settings(self, chat_id: int, uid: int) -> bool:
         if self.is_owner(uid):
             return True
         if chat_id > 0:

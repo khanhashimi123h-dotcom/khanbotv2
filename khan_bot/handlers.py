@@ -43,7 +43,7 @@ BASIC_COMMANDS = (
     "setrules", "setwelcome", "group_settings", "setpack",
 )
 ADVANCED_COMMANDS = (
-    "ban", "unban", "promote", "demote", "owner", "unowner", "deputy", "undeputy", "list_roles", "mute", "unmute", "lock", "unlock",
+    "ban", "unban", "promote", "addadmin", "demote", "owner", "unowner", "deputy", "undeputy", "list_roles", "mute", "unmute", "lock", "unlock",
     "antispam", "antilink", "bio", "poem", "truth", "dare", "riddle", "quiz",
     "answer", "stats", "top", "advanced", "ping", "pin",
     "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",

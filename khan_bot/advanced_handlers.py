@@ -40,6 +40,7 @@ GROUP_TEXT_ALIASES = {
     "ban": ("بن", "مسدود", "ban"),
     "unban": ("رفع بن", "آن بن", "انبن", "رفع مسدودیت", "unban"),
     "promote": ("ادمین", "ادمین کن", "مدیر کن", "ترفیع", "promote"),
+    "addadmin": ("افزودن ادمین", "addadmin"),
     "demote": ("عزل", "عزل ادمین", "عزل مدیر", "demote"),
     "owner": ("مالک", "owner"),
     "unowner": ("رفع مالک", "سلب مالک", "unowner", "remove owner"),
@@ -87,7 +88,7 @@ _GROUP_ALIASES = sorted(
 )
 
 
-ROLE_COMMANDS = {"promote", "demote", "owner", "unowner", "deputy", "undeputy", "special_add", "special_remove"}
+ROLE_COMMANDS = {"addadmin", "promote", "demote", "owner", "unowner", "deputy", "undeputy", "special_add", "special_remove"}
 
 
 def valid_role_args(action, args):
@@ -384,11 +385,17 @@ class AdvancedHandlers:
         return int(words[-1]) if len(words) > 1 and words[-1].isdigit() else None
 
     async def cmd_promote(self, update, ctx):
-        """ارتقای عضو فعلی به ادمین پایه؛ فقط ادمینی که حق افزودن مدیر دارد."""
+        await self._grant_admin(update, ctx, telegram=False)
+
+    async def cmd_addadmin(self, update, ctx):
+        await self._grant_admin(update, ctx, telegram=True)
+
+    async def _grant_admin(self, update, ctx, *, telegram):
+        """Keep bot roles separate from Telegram privileges."""
         if not await self._admin(update):
             return
         m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
-        if chat.type != "supergroup":
+        if telegram and chat.type != "supergroup":
             await reply_ui(m, "⚠️ ترفیع مدیر در این گروه ممکن نیست.")
             return
         try:
@@ -405,10 +412,18 @@ class AdvancedHandlers:
                 return
             target = await self._target_id(m, ctx)
             if not target:
-                await reply_ui(m, "روی پیام عضو ریپلای کن و «ترفیع» بنویس.")
+                await reply_ui(m, "روی پیام عضو ریپلای کن و فرمان را دوباره بفرست.")
                 return
             member = await ctx.bot.get_chat_member(chat.id, target)
-            if member.status in ("creator", "owner", "administrator"):
+            if member.status not in ("member", "administrator") or getattr(member.user, "is_bot", False):
+                await reply_ui(m, "این شخص باید عضو فعال گروه باشد.")
+                return
+            if not telegram:
+                self.store.add_bot_admin(chat.id, target)
+                await reply_ui(m, "✅ عضو به مدیر ربات ارتقا یافت.")
+                return
+            if member.status == "administrator":
+                self.store.add_bot_admin(chat.id, target)
                 await self.lists.duplicate_role(update, ctx, member.user, "مدیر")
                 return
             if not (creator or bot_creator) and not getattr(actor, "can_promote_members", False):
@@ -425,14 +440,18 @@ class AdvancedHandlers:
                 await reply_ui(m, "❌ ترفیع ربات‌های دیگر از این فرمان پشتیبانی نمی‌شود.")
                 return
             # حداقل اختیارات: مدیر پایه، بدون قدرت بن یا ارتقای سایرین.
-            await ctx.bot.promote_chat_member(
+            changed = await ctx.bot.promote_chat_member(
                 chat_id=chat.id, user_id=target,
                 can_manage_chat=True, can_promote_members=False,
                 can_restrict_members=False, can_delete_messages=False,
-                can_change_info=False, can_invite_users=False,
+                can_change_info=True, can_invite_users=False,
                 can_pin_messages=False, can_manage_video_chats=False,
                 can_manage_topics=False,
             )
+            if changed is not True:
+                await reply_ui(m, "❌ تلگرام ترفیع را تأیید نکرد.")
+                return
+            self.store.add_bot_admin(chat.id, target)
             self.store.db.execute("DELETE FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
             await reply_ui(m, f"✅ عضو {member.user.full_name} (آیدی {target}) به ادمین پایه ارتقا یافت.")
         except TelegramError as exc:
@@ -444,7 +463,7 @@ class AdvancedHandlers:
         if not await self._admin_or_owner(update):
             return
         m, chat, caller = update.effective_message, update.effective_chat, update.effective_user
-        if chat.type != "supergroup":
+        if chat.type not in ("group", "supergroup"):
             await reply_ui(m, "⚠️ عزل مدیر در این گروه ممکن نیست.")
             return
         replied = getattr(m, "reply_to_message", None)
@@ -500,7 +519,8 @@ class AdvancedHandlers:
                 await reply_ui(m, "⛔ عزل مالک افتخاری فقط با فرمان مالک واقعی یا معاون انجام می‌شود.")
                 return
             tg_admin = member.status == "administrator"
-            if not tg_admin and not honorary and not (sudo and target_is_deputy):
+            internal = self.store.is_bot_admin(chat.id, target)
+            if not tg_admin and not internal and not honorary and not (sudo and target_is_deputy):
                 await reply_ui(m, "ℹ️ این شخص ادمین یا مالک افتخاری نیست.")
                 return
 
@@ -540,6 +560,7 @@ class AdvancedHandlers:
                     "DELETE FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, target))
             if sudo and target_is_deputy:
                 self.store.db.execute("DELETE FROM group_deputies WHERE chat_id=? AND user_id=?", (chat.id, target))
+            self.store.db.execute("DELETE FROM group_bot_admins WHERE chat_id=? AND user_id=?", (chat.id, target))
             if tg_admin:
                 await reply_ui(m, f"✅ کاربر {target} از مدیریت تلگرام عزل شد.")
             else:
@@ -808,6 +829,8 @@ class AdvancedHandlers:
             rank = "مالک افتخاری"
         elif status == "administrator":
             rank = "مدیر"
+        elif self.store.is_bot_admin(chat.id, target):
+            rank = "مدیر ربات"
         elif special:
             rank = "ویژه"
         elif status == "member" or status == "restricted":
@@ -1278,7 +1301,7 @@ class AdvancedHandlers:
             return False
 
     async def has_group_rank(self, ctx, chat_id: int, user_id: int) -> bool:
-        if self.auth.is_owner(user_id):
+        if self.auth.is_owner(user_id) or self.store.is_bot_admin(chat_id, user_id):
             return True
         if await self._is_telegram_group_admin(ctx, chat_id, user_id):
             return True
