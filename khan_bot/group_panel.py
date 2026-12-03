@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .admin_guide import TOPICS
+from .content_locks import LOCKS
 from .start_menu import SELLER
 from .gateway import GatewayError
 from .engine import Engine
@@ -39,8 +40,20 @@ class GroupPanel:
             lines.append(note)
         if not feats:
             lines.append("یک گزینه را انتخاب کن.")
-        kb = [[B("🔐 عضویت اجباری", "join:menu")]]
+        locks = []
+        for feature in feats:
+            if feature.key in LOCKS:
+                locked = self.store.feature_enabled(chat_id, feature.key)
+                icon = "🔒" if locked else "🔓"
+                locks.append(B(f"{icon} {feature.label}", f"g:{chat_id}:t:{feature.key}",
+                               style="danger" if locked else "success"))
+        if locks:
+            lines.append("🔒 بسته   •   🔓 باز")
+        kb = [locks[i:i + 2] for i in range(0, len(locks), 2)]
+        kb.append([B("🔐 عضویت اجباری", "join:menu")])
         for f in feats:
+            if f.key in LOCKS:
+                continue
             on = self.store.feature_enabled(chat_id, f.key)
             kb.append([B(f"{'✅' if on else '⛔'} {f.label}", f"g:{chat_id}:t:{f.key}")])
             for s in f.settings:

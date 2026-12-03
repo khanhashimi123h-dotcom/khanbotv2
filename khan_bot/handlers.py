@@ -8,7 +8,7 @@ import re
 
 from telegram import Update
 from telegram.error import BadRequest, TelegramError
-from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler, CommandHandler, ContextTypes,
+from telegram.ext import (Application, ApplicationHandlerStop, CallbackQueryHandler, ChatMemberHandler, CommandHandler, ContextTypes,
                           MessageHandler, InlineQueryHandler, filters)
 
 from .advanced_handlers import AdvancedHandlers, ROLE_COMMANDS, parse_group_text, valid_role_args
@@ -331,6 +331,10 @@ class Handlers:
                             timestamp=int(m.date.timestamp()) if m.date else None, kinds=message_kinds(m))
             self.advanced.extras.record(chat.id, m.message_id, int(m.date.timestamp()))
 
+        # Inspect even messages beginning with a slash command before dispatch.
+        if await self.advanced.inspect(update, ctx):
+            raise ApplicationHandlerStop
+
     async def maybe_basic_group_text(self, update, ctx) -> bool:
         """فرمان‌های عمومی گروه به فارسی یا انگلیسیِ بدون اسلش."""
         action, args = parse_basic_text(update.effective_message.text or "")
@@ -423,9 +427,6 @@ class Handlers:
                     "VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET "
                     "name=excluded.name,username=excluded.username,last_seen=excluded.last_seen",
                     (chat.id, member.id, member.full_name[:80], member.username or "", now, now))
-            # اعضای عادی همچنان برای ضداسپم بررسی و در آمار شمارش می‌شوند.
-            if await self.advanced.inspect(update, ctx):
-                return
             command = norm(m.text or "")
             if not await self.advanced.has_group_rank(ctx, chat.id, u.id):
                 return

@@ -14,6 +14,7 @@ from telegram import ChatPermissions, CopyTextButton, InlineKeyboardButton, Inli
 from telegram.error import BadRequest, TelegramError
 
 from .config import _read_env_file
+from .content_locks import matching_locks
 from .group_features import (GroupFun, SpamGuard, activity_stats, activity_top, activity_details,
                              group_activity_total, group_activity_user_stats, group_activity_kinds,
                              activity_top_adds, activity_rank)
@@ -1379,6 +1380,14 @@ class AdvancedHandlers:
                     )
                 except TelegramError:
                     pass
+            return True
+
+        locked = any(self.store.feature_enabled(chat.id, key) for key in matching_locks(m, text, entities))
+        if locked and not await self.has_group_rank(ctx, chat.id, u.id):
+            try:
+                await ctx.bot.delete_message(chat_id=chat.id, message_id=m.message_id)
+            except TelegramError:
+                log.warning("Could not delete locked content in group %s", chat.id)
             return True
 
         reason = None
