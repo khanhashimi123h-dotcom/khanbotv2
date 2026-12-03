@@ -352,6 +352,12 @@ class Handlers:
         if not self.auth.is_owner(update.effective_user.id):
             return
         chat, message = update.effective_chat, update.effective_message
+        if command == "ادمین نباش":
+            with self.store.db.tx():
+                self.store.upsert_group(chat.id, chat.title or "")
+                self.store.set_group_access(chat.id, "denied", self.actor(update.effective_user))
+            await reply_ui(message, "✅ دسترسی این گروه به ربات غیرفعال شد.")
+            return
         match = re.fullmatch(r"ادمین شو (1[0-2]|[1-9]) ماه", command)
         if not match:
             await reply_ui(message, "مدت را از ۱ تا ۱۲ ماه بنویس. نمونه: ادمین شو ۳ ماه")
@@ -385,7 +391,7 @@ class Handlers:
             return
         if chat.type in ("group", "supergroup"):
             command = norm(m.text or "")
-            if re.fullmatch(r"ادمین شو(?: [0-9]+(?: ماه)?)?", command):
+            if command == "ادمین نباش" or re.fullmatch(r"ادمین شو(?: [0-9]+(?: ماه)?)?", command):
                 await self.timed_admin_access(update, ctx, command)
                 return
         # Owner may set the global Premium pack from private chat.
