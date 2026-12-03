@@ -29,7 +29,7 @@ def snapshot(message):
     return None
 
 
-async def handle_member_command(store, message, chat_id, user_id, command, reserved):
+async def handle_member_command(store, message, chat_id, user_id, command, reserved, *, can_set_other_nickname=False):
     key = (chat_id, user_id)
     if command == "حذف لقب":
         deleted = store.db.execute("DELETE FROM member_nicknames WHERE chat_id=? AND user_id=?", key)
@@ -45,10 +45,22 @@ async def handle_member_command(store, message, chat_id, user_id, command, reser
             if not 1 <= len(name) <= 48:
                 await reply_ui(message, "یک لقب تا ۴۸ حرف بنویس. نمونه: تنظیم لقب شاهین")
                 return True
+            target_id = user_id
+            replied = getattr(message, "reply_to_message", None)
+            if replied:
+                author = replied.from_user
+                if not author or getattr(replied, "sender_chat", None):
+                    await reply_ui(message, "روی پیام شخصیِ عضو مورد نظر ریپلای کن.")
+                    return True
+                target_id = author.id
+                if target_id != user_id and not can_set_other_nickname:
+                    await reply_ui(message, "فقط مدیر گروه می‌تواند لقب شخص دیگری را تغییر دهد.")
+                    return True
             store.db.execute(
                 "INSERT OR REPLACE INTO member_nicknames(chat_id,user_id,nickname) VALUES(?,?,?)",
-                (*key, name))
-            await reply_ui(message, f"لقبت در این گروه «{name}» شد.")
+                (chat_id, target_id, name))
+            label = "لقبت" if target_id == user_id else "لقب این عضو"
+            await reply_ui(message, f"{label} در این گروه «{name}» شد.")
             return True
         trigger = command[len(setup):].strip()
         if not trigger or len(trigger) > 64 or not message.reply_to_message:

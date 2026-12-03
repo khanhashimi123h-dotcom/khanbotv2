@@ -519,7 +519,13 @@ class Handlers:
                     return (parse_group_text(name)[0] or parse_basic_text(name)[0]
                             or parse_pack_command(name) is not None
                             or name in ("ربات", "نجوا", "whisper", "به عکس", "به استیکر"))
-                if await handle_member_command(self.store, m, chat.id, u.id, command, reserved):
+                sets_other_nickname = (
+                    (command == "تنظیم لقب" or command.startswith("تنظیم لقب "))
+                    and m.reply_to_message is not None
+                )
+                can_set_other = sets_other_nickname and await self.auth.is_group_staff(chat.id, u.id)
+                if await handle_member_command(self.store, m, chat.id, u.id, command, reserved,
+                                               can_set_other_nickname=can_set_other):
                     return
             # تنها فرمان ادمین واقعی اجرا می‌شود، بدون هیچ پاسخ به عضو عادی.
             if not await self.allowed_user(update):
