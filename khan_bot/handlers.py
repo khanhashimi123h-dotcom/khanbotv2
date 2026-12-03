@@ -17,7 +17,7 @@ from .membership_gate import MembershipGate
 from .anniversaries import Anniversaries
 from .admin_idle import AdminIdle
 from .media_convert import convert_reply
-from .group_features import record_activity, record_group_event, message_kinds
+from .group_features import activity_top, activity_top_adds, activity_stats, record_activity, record_group_event, message_kinds
 from .message_style import reply_ui, format_message
 from .premium_emoji import decorated_message
 from .premium_pack import (parse_pack_command, parse_pack_name, build_ids,
@@ -591,6 +591,48 @@ class Handlers:
         return Event("message", user.id, "private", "", user.id, user.first_name or user.full_name,
                      user.username)
 
+    async def management_action(self, update, ctx, action):
+        q = update.callback_query
+        if not await self.allowed_user(update):
+            await q.answer()
+            return
+        commands = {
+            "admins": self.advanced.cmd_list_admins, "owners": self.advanced.cmd_list_owners,
+            "bans": self.advanced.cmd_list_bans, "mutes": self.advanced.cmd_list_mutes,
+            "special": self.advanced.cmd_list_special, "invite": self.advanced.cmd_invite_panel,
+            "rules": self.cmd_rules,
+        }
+        await q.answer()
+        if action in commands:
+            await commands[action](update, ctx)
+            return
+        cid = q.message.chat.id
+        if action in ("chat", "adds"):
+            rows = (activity_top if action == "chat" else activity_top_adds)(self.store, cid)
+            title = "آمار چت" if action == "chat" else "آمار ادد"
+            lines = [f"{r['name'] or r['user_id']} • {r['count']}" for r in rows]
+        elif action in ("tags", "staff"):
+            members = await ctx.bot.get_chat_administrators(cid)
+            title = "تگ مدیران گروه" if action == "tags" else "فعالیت مدیران"
+            if action == "tags":
+                lines = [f"@{m.user.username}" if m.user.username else f"{m.user.full_name} • {m.user.id}" for m in members]
+            else:
+                lines = [f"{m.user.full_name} • {activity_stats(self.store, cid, m.user.id)[0]} پیام امروز" for m in members]
+        elif action == "warns":
+            title = "اخطار اعضا"
+            rows = self.store.db.all(
+                "SELECT user_id,count FROM warns WHERE chat_id=? AND count>0 ORDER BY count DESC,user_id LIMIT 60", (cid,))
+            lines = [f"{r['user_id']} • {r['count']} اخطار" for r in rows]
+        elif action == "permissions":
+            perms = await self.gw.bot_permissions(cid)
+            title = "مجوزهای ربات"
+            lines = [f"{'✅' if enabled else '⛔'} {label}" for label, enabled in
+                     (("مدیریت گروه", perms.is_admin), ("حذف پیام", perms.can_delete),
+                      ("محدودکردن اعضا", perms.can_restrict))]
+        else:
+            return
+        await reply_ui(q.message, (title + "\n\n" + ("\n".join(lines) or "هنوز موردی ثبت نشده است."))[:3950])
+
     async def on_callback(self, update: Update, ctx):
         q = update.callback_query
         data, u, msg = q.data or "", q.from_user, q.message
@@ -662,6 +704,10 @@ class Handlers:
         elif data.startswith("g:"):
             if not msg:
                 await q.answer()
+                return
+            prefix = f"g:{msg.chat.id}:run:"
+            if data.startswith(prefix):
+                await self.management_action(update, ctx, data[len(prefix):])
                 return
             reply = await self.gpanel.callback(msg.chat.id, self.actor(u), data)
             if reply.delete_message:

@@ -89,13 +89,42 @@ class GroupPanel:
             return self.home(cid)
         if cmd == "settings":
             return self.screen(cid)
-        if cmd in ("manage", "help"):
-            keys = ("roles", "moderation", "access", "stats") if cmd == "manage" else tuple(TOPICS)
-            buttons = [B(TOPICS[key][0], f"g:{cid}:topic:{cmd}:{key}") for key in keys]
-            rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
-            if cmd == "manage":
-                rows.insert(0, [B("🔐 عضویت اجباری", "join:menu")])
-            return Reply("مدیریت گروه" if cmd == "manage" else "راهنمای گروه", rows + [back])
+        if cmd in ("manage", "manage2"):
+            first = cmd == "manage"
+            rows = (
+                [[("⚙️ پیکربندی", "settings")],
+                 [("👑 مالک‌ها", "run:owners"), ("🛡 ادمین‌ها", "run:admins")],
+                 [("📊 فعالیت ادمین‌ها", "run:staff")],
+                 [("⭐ عضوهای ویژه", "run:special")],
+                 [("⛔ لیست بن", "run:bans"), ("⚠️ لیست سکوت", "run:mutes")],
+                 [("⚠️ نمایش اخطار اعضا", "run:warns")]]
+                if first else
+                [[("📝 قوانین", "run:rules"), ("🔗 اشتراک لینک", "run:invite")],
+                 [("🔎 لیست تگ", "run:tags")],
+                 [("⬇️ آمار ادد", "run:adds"), ("💬 آمار چت", "run:chat")],
+                 [("➕ معافیت ادد", "exempt_add")],
+                 [("🟢 معافیت جوین", "exempt_join")],
+                 [("🔑 مجوز و دسترسی", "run:permissions")],
+                 [("⛔ ورود ممنوع", "run:bans"), ("🔤 فیلتر کلمات", "filter")]]
+            )
+            kb = [[B(label, f"g:{cid}:{action}", style="success" if (i + j) % 2 == 0 else "danger")
+                   for j, (label, action) in enumerate(row)] for i, row in enumerate(rows)]
+            nav = B("صفحه بعد »" if first else "« صفحه قبل",
+                    f"g:{cid}:{'manage2' if first else 'manage'}", style="success" if first else "danger")
+            kb.append([B("↩️ برگشت", f"g:{cid}:back", style="primary"), nav])
+            return Reply(f"**💎 مدیریت گروه · صفحهٔ {'۱' if first else '۲'}**\n\nیک گزینه را انتخاب کنید.", kb)
+        if cmd in ("exempt_add", "exempt_join", "filter"):
+            if cmd == "filter":
+                locked = self.store.feature_enabled(cid, "profanity_lock")
+                label = "🔒 قفل فحش فعال است" if locked else "🔓 قفل فحش غیرفعال است"
+                return Reply(label, [[B("تغییر قفل فحش", f"g:{cid}:t:profanity_lock", style="primary")],
+                                     [B("↩️ برگشت", f"g:{cid}:manage2")]])
+            body = ("ربات برای ادد کردن عضو سهمیه تعیین نمی‌کند."
+                    if cmd == "exempt_add" else "مدیران و مالک گروه از عضویت اجباری معاف‌اند.")
+            return Reply(body, [[B("عضویت اجباری", "join:menu")], [B("↩️ برگشت", f"g:{cid}:manage2")]])
+        if cmd == "help":
+            buttons = [B(label, f"g:{cid}:topic:help:{key}", style="primary") for key, (label, _) in TOPICS.items()]
+            return Reply("راهنمای گروه", [buttons[i:i + 2] for i in range(0, len(buttons), 2)] + [back])
         if cmd == "topic" and len(parts) == 5 and parts[3] in ("manage", "help") and parts[4] in TOPICS:
             title, body = TOPICS[parts[4]]
             return Reply(f"{title}\n\n{body}", [[B("↩️ بازگشت", f"g:{cid}:{parts[3]}")]])
