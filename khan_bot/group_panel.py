@@ -49,18 +49,27 @@ class GroupPanel:
                                style="danger" if locked else "success"))
         if locks:
             lines.append("🔒 بسته   •   🔓 باز")
-        kb = [locks[i:i + 2] for i in range(0, len(locks), 2)]
-        kb.append([B("🔐 عضویت اجباری", "join:menu")])
-        for f in feats:
-            if f.key in LOCKS:
+        buttons = locks + [B("🔐 عضویت اجباری", "join:menu", style="primary")]
+        adjustments = []
+        for feature in feats:
+            if feature.key in LOCKS:
                 continue
-            on = self.store.feature_enabled(chat_id, f.key)
-            kb.append([B(f"{'✅' if on else '⛔'} {f.label}", f"g:{chat_id}:t:{f.key}")])
-            for s in f.settings:
-                v = self.store.setting_value(chat_id, f.key, s.key)
-                kb.append([B("➖", f"g:{chat_id}:n:{f.key}:{s.key}:-"), B(f"{s.label}: {v}", f"g:{chat_id}:o"),
-                           B("➕", f"g:{chat_id}:n:{f.key}:{s.key}:+")])
-        kb.append([B("↩️ بازگشت به پنل", f"g:{chat_id}:back")])
+            on = self.store.feature_enabled(chat_id, feature.key)
+            icon = "✅" if on else "⛔"
+            buttons.append(B(f"{icon} {feature.label}", f"g:{chat_id}:t:{feature.key}",
+                             style="success" if on else "danger"))
+            for setting in feature.settings:
+                value = self.store.setting_value(chat_id, feature.key, setting.key)
+                lines.append(f"{setting.label} • {value}")
+                label = "حد پیام" if feature.key == "anti_spam" else setting.label
+                prefix = f"g:{chat_id}:n:{feature.key}:{setting.key}"
+                adjustments.append([
+                    B(f"➖ {label} {value}", f"{prefix}:-", style="danger"),
+                    B(f"➕ {label} {value}", f"{prefix}:+", style="success"),
+                ])
+        buttons.append(B("↩️ بازگشت به پنل", f"g:{chat_id}:back", style="primary"))
+        kb = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+        kb[-1:-1] = adjustments
         return Reply("\n".join(lines), kb)
 
     async def callback(self, msg_chat_id: int, user: Actor, data: str) -> Reply:
