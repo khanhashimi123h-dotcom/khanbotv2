@@ -45,7 +45,7 @@ BASIC_COMMANDS = (
 ADVANCED_COMMANDS = (
     "ban", "unban", "promote", "demote", "owner", "unowner", "deputy", "undeputy", "list_roles", "mute", "unmute", "lock", "unlock",
     "antispam", "antilink", "bio", "poem", "truth", "dare", "riddle", "quiz",
-    "answer", "stats", "top", "ai", "advanced", "badsticker", "goodsticker", "ping", "pin",
+    "answer", "stats", "top", "advanced", "ping", "pin",
     "list_admins", "list_owners", "list_bans", "list_mutes", "list_special",
     "special_add", "special_remove", "delete", "spam", "level", "medals", "game_rank",
 )

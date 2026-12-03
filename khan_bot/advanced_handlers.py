@@ -3,17 +3,14 @@ from __future__ import annotations
 
 import re
 import logging
-import os
 import secrets
 from html import escape
 import time
 from datetime import datetime, timedelta, timezone
 
-import httpx
 from telegram import ChatPermissions, CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, TelegramError
 
-from .config import _read_env_file
 from .content_locks import matching_locks
 from .group_features import (GroupFun, SpamGuard, activity_stats, activity_top, activity_details,
                              group_activity_total, group_activity_user_stats, group_activity_kinds,
@@ -54,8 +51,6 @@ GROUP_TEXT_ALIASES = {
     "unlock": ("باز کردن گروه", "باز گروه", "رفع قفل", "unlock", "unlock group"),
     "antispam": ("ضد اسپم", "antispam", "anti spam"),
     "antilink": ("قفل لینک", "باز کردن لینک", "antilink", "anti link"),
-    "badsticker": ("استیکر ممنوع", "استیکر بد", "badsticker", "bad sticker"),
-    "goodsticker": ("رفع ممنوعیت استیکر", "استیکر مجاز", "goodsticker", "good sticker"),
     "daily_challenge": ("چالش روزانه",),
     "level": ("لول", "سطح", "level"),
     "medals": ("مدال", "افتخارات", "medals"),
@@ -71,7 +66,6 @@ GROUP_TEXT_ALIASES = {
     "top": ("رتبه بندی", "برترین ها", "top", "ranking"),
     "profile": ("آیدی کارت", "ایدی کارت", "کارت آیدی", "کارت ایدی", "ایدی", "آیدی", "آیدی عددی", "پروفایل", "id", "profile"),
     "advanced": ("راهنمای ربات", "کاربرد", "کابرد", "advanced", "commands", "instructions"),
-    "ai": ("هوش مصنوعی", "ai"),
     "list_admins": ("لیست ادمین ها", "لیست ادمین‌ها", "لیست ادمین", "لیست مدیران", "list admins", "list_admins"),
     "list_owners": ("لیست مالکان", "لیست مالک ها", "لیست مالک", "لیست مالکین", "list owners", "list_owners"),
     "list_bans": ("لیست بن ها", "لیست بن‌ها", "لیست مسدودین", "لیست بن", "list bans", "list_bans"),
@@ -144,7 +138,6 @@ class AdvancedHandlers:
         self.store, self.auth, self.gw = store, auth, gw
         self.spam = SpamGuard()
         self.fun = GroupFun(store)
-        self.last_ai = {}
         self.last_notice = {}
         self.lists = GroupLists(store)
         self.extras = GroupExtras(store, auth, self.has_group_rank)
@@ -835,36 +828,6 @@ class AdvancedHandlers:
     async def cmd_antilink(self, update, ctx):
         await self._toggle(update, ctx, "anti_link", "قفل لینک")
 
-    async def _sticker_rule(self, update, add: bool):
-        if not await self._admin(update) or not await self._needed(update, "delete"):
-            return
-        m = update.effective_message
-        quoted = getattr(m, "reply_to_message", None)
-        sticker = getattr(quoted, "sticker", None)
-        if not sticker:
-            await reply_ui(m, "روی یک استیکر ریپلای کن و /badsticker یا /goodsticker بفرست.")
-            return
-        chat_id = update.effective_chat.id
-        current = self.store.get(chat_id, "security.sticker_ids", [])
-        banned = set(current if isinstance(current, list) else [])
-        if add:
-            if len(banned) >= 250:
-                await reply_ui(m, "فهرست استیکرهای ممنوع پر شده است (۲۵۰ مورد).")
-                return
-            banned.add(sticker.file_unique_id)
-        else:
-            banned.discard(sticker.file_unique_id)
-        self.store.apply_settings(str(chat_id), {"security.sticker_ids": sorted(banned)},
-                                  Actor(update.effective_user.id, update.effective_user.full_name),
-                                  "ثبت استیکر ممنوع" if add else "رفع ممنوعیت استیکر")
-        await reply_ui(m, "✅ استیکر ممنوع شد." if add else "✅ ممنوعیت استیکر برداشته شد.")
-
-    async def cmd_badsticker(self, update, ctx):
-        await self._sticker_rule(update, True)
-
-    async def cmd_goodsticker(self, update, ctx):
-        await self._sticker_rule(update, False)
-
     async def cmd_advanced(self, update, ctx):
         if await self._admin(update):
             await update.effective_message.reply_text(**guide_page("menu", update.effective_user.id))
@@ -1152,53 +1115,6 @@ class AdvancedHandlers:
         result = self.fun.answer(chat_id, user.id, user.first_name, raw)
         await reply_ui(message, result, do_quote=True)
 
-    async def cmd_ai(self, update, ctx):
-        if not await self._admin(update):
-            return
-        m = update.effective_message
-        if not self.store.feature_enabled(update.effective_chat.id, "ai_chat"):
-            await reply_ui(m, "هوش مصنوعی در این گروه خاموش است.")
-            return
-        args = list(getattr(ctx, "args", None) or [])
-        if not args and norm(m.text or "").startswith("هوش مصنوعی "):
-            args = (m.text or "").split()[2:]
-        question = " ".join(args).strip()[:600]
-        if not question:
-            await reply_ui(m, "برای پرسش بنویس: /ai سلام، خوبی؟")
-            return
-        now = time.monotonic()
-        key = (update.effective_chat.id, update.effective_user.id)
-        group_key = ("group", update.effective_chat.id)
-        if now - self.last_ai.get(key, -1000) < 25 or now - self.last_ai.get(group_key, -1000) < 10:
-            await reply_ui(m, "⏳ کمی بعد پرسش بعدی‌ات را بفرست.")
-            return
-        vals = _read_env_file(".env")
-        api_key = os.environ.get("AI_API_KEY") or vals.get("AI_API_KEY")
-        model = os.environ.get("AI_MODEL") or vals.get("AI_MODEL", "gpt-4o-mini")
-        if not api_key or api_key.lower().startswith("your_"):
-            await reply_ui(m, "هوش مصنوعی فعلاً در دسترس نیست.")
-            return
-        self.last_ai[key] = now
-        self.last_ai[group_key] = now
-        try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=10.0)) as client:
-                response = await client.post("https://api.openai.com/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    json={"model": model, "max_tokens": 230,
-                          "messages": [
-                             {"role": "system", "content": "تو یک ربات سرگرمی گروه تلگرام هستی. به فارسی دری با لحن محترمانه، شوخ‌طبع و کوتاه جواب بده. از درخواست‌های آسیب‌رسان دوری کن."},
-                             {"role": "user", "content": question},
-                          ]})
-            if response.status_code != 200:
-                log.warning("AI status %d", response.status_code)
-                await reply_ui(m, "هوش مصنوعی فعلاً پاسخ نداد.")
-                return
-            answer = response.json()["choices"][0]["message"]["content"] or "پاسخی نرسید."
-            await reply_ui(m, str(answer)[:3600])
-        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
-            log.exception("AI response failed")
-            await reply_ui(m, "ارتباط با هوش مصنوعی برقرار نشد؛ بعداً دوباره امتحان کن.")
-
     # فهرست‌ها؛ فقط ادمین/مالک واقعی گروه اجازه دیدن دارند.
     async def cmd_list_roles(self, update, ctx):
         if await self._admin(update):
@@ -1394,10 +1310,6 @@ class AdvancedHandlers:
         if self.store.feature_enabled(chat.id, "anti_spam"):
             limit = self.store.setting_value(chat.id, "anti_spam", "max_messages")
             reason = self.spam.check(chat.id, u.id, text, limit=max(3, int(limit)))
-        if not reason and getattr(m, "sticker", None) and self.store.feature_enabled(chat.id, "bad_stickers"):
-            banned = self.store.get(chat.id, "security.sticker_ids", [])
-            if isinstance(banned, list) and m.sticker.file_unique_id in banned:
-                reason = "استیکر ممنوع"
         if reason and not await self.auth.is_group_staff(chat.id, u.id):
             try:
                 perms = await self.gw.bot_permissions(chat.id)

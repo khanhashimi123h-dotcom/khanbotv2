@@ -30,7 +30,7 @@ PERM_NEED_TEXT = {
 RESERVED_COMMANDS = {"start", "panel", "help", "rules", "warn", "setrules", "setwelcome",
                      "group_settings", "cancel", "id", "ban", "unban", "lock", "unlock",
                      "antispam", "antilink", "promote", "owner", "mute", "unmute", "joke", "poem", "truth", "dare", "riddle",
-                     "quiz", "answer", "stats", "top", "ai", "advanced", "badsticker", "goodsticker"}
+                     "quiz", "answer", "stats", "top", "advanced"}
 
 
 @dataclass

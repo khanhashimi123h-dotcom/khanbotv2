@@ -210,7 +210,3 @@ for key, label in LOCKS.items():
     REG.feature(Feature(key, label, description, default_enabled=key in ("anti_link", "sticker_lock"),
                         default_admin_edit=True, needs=["delete", "restrict"] if key == "anti_link" else ["delete"]))
 REG.feature(Feature("fun", "سرگرمی گروه", "لطیفه، بازی، شعر، چیستان و مسابقه", default_admin_edit=True))
-REG.feature(Feature("ai_chat", "هوش مصنوعی گروه", "پاسخ به /ai با کلید اختصاصی و محدودیت تعداد درخواست", default_enabled=False,
-                    default_admin_edit=True))
-REG.feature(Feature("bad_stickers", "استیکرهای ممنوع", "حذف استیکرهای انتخاب‌شده با شناسهٔ پایدار", default_admin_edit=True,
-                    needs=["delete"]))

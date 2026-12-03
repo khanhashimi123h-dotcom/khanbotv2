@@ -78,10 +78,6 @@ async def handle_member_command(store, message, chat_id, user_id, command, reser
     if data["linked"] and store.feature_enabled(chat_id, "anti_link"):
         await reply_ui(message, "ارسال لینک در این گروه محدود است.")
         return True
-    if (kind == "sticker" and store.feature_enabled(chat_id, "bad_stickers")
-            and data["unique"] in store.get(chat_id, "security.sticker_ids", [])):
-        await reply_ui(message, "این استیکر در گروه محدود است.")
-        return True
     try:
         if kind == "text":
             await message.reply_text(data["text"], parse_mode="HTML", do_quote=True)
