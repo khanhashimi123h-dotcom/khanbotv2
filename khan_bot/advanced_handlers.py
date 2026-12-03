@@ -514,9 +514,7 @@ class AdvancedHandlers:
                     await reply_ui(m, "⚠️ مجوز «افزودن مدیران» برای خود ربات در این گروه فعال نیست.")
                     return
                 if can_be_edited is False:
-                    await reply_ui(m, "⛔ تلگرام برای این مدیر can_be_edited=false گزارش کرده؛ یعنی ربات اجازهٔ ویرایش او را ندارد. "
-                                      "معمولاً یعنی این مدیر را ربات ارتقا نداده یا مدیر دیگری او را ساخته. "
-                                      "مالک گروه باید از تنظیمات گروه، بخش مدیران، او را عزل کند. عنوان‌های ربات تغییری نکردند.")
+                    await reply_ui(m, "⛔ ربات اجازهٔ عزل این مدیر را ندارد.")
                     return
                 try:
                     ok = await ctx.bot.promote_chat_member(
