@@ -124,9 +124,36 @@ class GroupPanel:
             body = ("ربات برای ادد کردن عضو سهمیه تعیین نمی‌کند."
                     if cmd == "exempt_add" else "مدیران و مالک گروه از عضویت اجباری معاف‌اند.")
             return Reply(body, [[B("عضویت اجباری", "join:menu")], [B("↩️ برگشت", f"g:{cid}:manage2")]])
+        guide = {
+            "content": ("🔒 مدیریت محتوا و قفل", "پنل ← تنظیمات\nروی دکمهٔ قفل بزن تا وضعیتش تغییر کند. 🔒 فعال است و 🔓 غیرفعال."),
+            "ranks": ("👑 مقام و معافیت اعضا", TOPICS["roles"][1] + "\n\nمدیران گروه از عضویت اجباری معاف‌اند."),
+            "group": ("⚙️ مدیریت گروه", "پنل ← مدیریت\nفهرست مدیران، مالک‌ها، اخطارها و آمار را از این بخش ببین.\nپین — روی پیام ریپلای کن تا سنجاق شود."),
+            "fun": ("🎮 سرگرمی", TOPICS["fun"][1]),
+            "join": ("⬇️ اجباری", TOPICS["access"][1]),
+            "perm": ("✉️ محدود و مجوز اعضا", TOPICS["moderation"][1]),
+            "clean": ("🗑 پاکسازی پیام و داده", "حذف — روی پیام مورد نظر ریپلای کن.\nحذف ۲۰ — برای حذف ۲۰ پیام اخیر ثبت‌شده.\nربات می‌تواند پیام‌های کمتر از ۴۸ ساعت را حذف کند."),
+            "main": ("🏠 دستورات اصلی", TOPICS["stats"][1] + "\n\n" + TOPICS["tools"][1]),
+            "owners": ("✏️ دستورات مالکان", "معاون / رفع معاون — فقط مالک اصلی.\nمالک / رفع مالک — برای تعیین یا برداشتن مقام مالک افتخاری.\nبرای تغییر مقام، روی پیام عضو ریپلای کن."),
+        }
         if cmd == "help":
-            buttons = [B(label, f"g:{cid}:topic:help:{key}", style="primary") for key, (label, _) in TOPICS.items()]
-            return Reply("راهنمای گروه", [buttons[i:i + 2] for i in range(0, len(buttons), 2)] + [back])
+            def guide_button(key, style):
+                return B(guide[key][0], f"g:{cid}:guide:{key}", style=style)
+
+            return Reply("**💎 به بخش راهنمای ربات خوش آمدید!**\n\nدکمهٔ مورد نظر را انتخاب کنید.", [
+                [guide_button("content", "success")],
+                [guide_button("ranks", "danger")],
+                [guide_button("group", "success")],
+                [guide_button("join", "danger"), guide_button("fun", "success")],
+                [guide_button("perm", "danger")],
+                [guide_button("clean", "success")],
+                [guide_button("main", "danger")],
+                [guide_button("owners", "success")],
+                [B("↩️ تأیید و برگشت", f"g:{cid}:back", style="primary")],
+            ])
+        if cmd == "guide" and len(parts) == 4 and parts[3] in guide:
+            title, body = guide[parts[3]]
+            return Reply(f"**{title}**\n\n{body}",
+                         [[B("↩️ برگشت به راهنما", f"g:{cid}:help", style="primary")]])
         if cmd == "topic" and len(parts) == 5 and parts[3] in ("manage", "help") and parts[4] in TOPICS:
             title, body = TOPICS[parts[4]]
             return Reply(f"{title}\n\n{body}", [[B("↩️ بازگشت", f"g:{cid}:{parts[3]}")]])
