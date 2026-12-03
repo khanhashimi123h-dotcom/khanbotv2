@@ -32,7 +32,7 @@ class FAAdminOnlyTests(unittest.TestCase):
             return NS(permissions=NS(can_send_messages=True, can_send_photos=True))
         self.bot.get_chat = get_chat
         self.gw = NS(member_status=self.status, bot_permissions=self.perms)
-        self.auth = NS(is_group_staff=self.is_staff)
+        self.auth = NS(is_group_staff=self.is_staff, is_owner=lambda uid: uid == OWNER_ACTOR.id)
         self.adv = AdvancedHandlers(self.store, self.auth, self.gw)
 
     async def status(self, chat_id, uid):

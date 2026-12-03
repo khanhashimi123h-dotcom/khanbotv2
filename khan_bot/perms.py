@@ -64,6 +64,8 @@ class Auth:
 
     async def is_group_staff(self, chat_id: int, uid: int) -> bool:
         """مدیر/مالک گروه (بررسی تازه، بدون حافظهٔ میانی)، یا صاحب/مدیر ربات."""
+        if self.is_owner(uid):
+            return True
         if chat_id > 0:
             return bool(self.panel_level(uid))
         try:

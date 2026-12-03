@@ -253,7 +253,8 @@ class Handlers:
             if not await self.allowed_user(update):
                 return
             user_id = str(update.effective_user.id)
-            await self.gw.send_message(update.effective_chat.id, f"🆔 آیدی عددی شما: {user_id}",
+            title = "\nمقام : سازنده ربات" if self.auth.is_owner(update.effective_user.id) else ""
+            await self.gw.send_message(update.effective_chat.id, f"🆔 آیدی عددی شما: {user_id}{title}",
                 buttons=[[{"text": "📋 کاپی آیدی", "copy_text": user_id}]])
             return
         await self.advanced.cmd_profile(update, ctx)

@@ -347,12 +347,13 @@ class AdvancedHandlers:
             actor = await ctx.bot.get_chat_member(chat.id, caller.id)
             creator = actor.status in ("creator", "owner")
             deputy = actor.status == "administrator" and self.lists.is_deputy(chat.id, caller.id)
-            if actor.status not in ("administrator", "creator", "owner"):
+            bot_creator = self.auth.is_owner(caller.id)
+            if not bot_creator and actor.status not in ("administrator", "creator", "owner"):
                 await reply_ui(m, "⛔ فقط مدیران مجاز گروه می‌توانند ترفیع بدهند.")
                 return
             honorary_actor = actor.status == "administrator" and self.store.db.one(
                 "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
-            if not (creator or deputy or honorary_actor):
+            if not (creator or deputy or honorary_actor or bot_creator):
                 return
             target = await self._target_id(m, ctx)
             if not target:
@@ -405,7 +406,8 @@ class AdvancedHandlers:
         try:
             actor = await ctx.bot.get_chat_member(chat.id, caller.id)
             is_creator = actor.status in ("creator", "owner")
-            is_deputy = actor.status == "administrator" and self.lists.is_deputy(chat.id, caller.id)
+            bot_creator = self.auth.is_owner(caller.id)
+            is_deputy = bot_creator or (actor.status == "administrator" and self.lists.is_deputy(chat.id, caller.id))
             honorary_actor = actor.status == "administrator" and self.store.db.one(
                 "SELECT 1 FROM group_honorary_roles WHERE chat_id=? AND user_id=?", (chat.id, caller.id))
             if not (is_creator or is_deputy or honorary_actor):
@@ -472,12 +474,12 @@ class AdvancedHandlers:
             await reply_ui(m, "❌ خطای غیرمنتظره هنگام اجرای عزل.")
 
     async def _role_permission(self, update, ctx):
-        """Returns (real_group_creator, valid_deputy); never trust a cached role alone."""
+        """Return real Telegram ownership and deputy-level bot authority."""
         member = await ctx.bot.get_chat_member(update.effective_chat.id, update.effective_user.id)
         creator = member.status in ("creator", "owner")
         deputy = member.status == "administrator" and self.lists.is_deputy(
             update.effective_chat.id, update.effective_user.id)
-        return creator, deputy
+        return creator, deputy or self.auth.is_owner(update.effective_user.id)
 
     async def cmd_deputy(self, update, ctx):
         """Only the real Telegram group creator can select exactly one deputy."""
@@ -685,7 +687,7 @@ class AdvancedHandlers:
             await reply_ui(m, "❌ نتوانستم عضویت شما را بررسی کنم؛ دوباره امتحان کن.")
             return
         target = await self._target_id(m, ctx) or caller.id
-        if target != caller.id and caller_member.status not in ("creator", "owner", "administrator"):
+        if target != caller.id and not self.auth.is_owner(caller.id) and caller_member.status not in ("creator", "owner", "administrator"):
             await reply_ui(m, "برای دیدن کارت خودت، بدون ریپلای «ایدی» بنویس.")
             return
         replied = getattr(m, "reply_to_message", None)
@@ -711,7 +713,9 @@ class AdvancedHandlers:
             status = None
         special = self.store.db.one(
             "SELECT 1 FROM group_special_members WHERE chat_id=? AND user_id=?", (chat.id, target))
-        if status in ("creator", "owner"):
+        if self.auth.is_owner(target):
+            rank = "سازنده ربات"
+        elif status in ("creator", "owner"):
             rank = "مالک"
         elif self.lists.is_deputy(chat.id, target):
             rank = "معاون"
@@ -1189,6 +1193,8 @@ class AdvancedHandlers:
             return False
 
     async def has_group_rank(self, ctx, chat_id: int, user_id: int) -> bool:
+        if self.auth.is_owner(user_id):
+            return True
         if await self._is_telegram_group_admin(ctx, chat_id, user_id):
             return True
         if self.lists.is_deputy(chat_id, user_id):
