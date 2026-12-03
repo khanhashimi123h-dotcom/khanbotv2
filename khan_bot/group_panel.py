@@ -1,6 +1,8 @@
 """پنل کوچک مدیران گروه (داخل خود گروه). هیچ دسترسی سراسری ندارد."""
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
 from .admin_guide import TOPICS
 from .content_locks import LOCKS
 from .start_menu import SELLER
@@ -129,16 +131,35 @@ class GroupPanel:
             title, body = TOPICS[parts[4]]
             return Reply(f"{title}\n\n{body}", [[B("↩️ بازگشت", f"g:{cid}:{parts[3]}")]])
         if cmd == "support":
-            url = self.store.get(None, "start.support")
-            label = "ورود به گروه پشتیبانی" if url else "تماس با سازنده"
-            return Reply("💬 پشتیبانی", [[B(label, f"g:{cid}:contact")], back])
-        if cmd == "contact":
-            url = self.store.get(None, "start.support") or SELLER
+            return Reply("**💎 پشتیبانی ربات و ارسال تیکت**\n\nدکمهٔ مورد نظر را انتخاب کنید.", [
+                [B("گروه پشتیبانی", f"g:{cid}:support_group", style="success")],
+                [B("سازنده ربات", f"g:{cid}:support_creator", style="danger")],
+                [B("✏️ کانال دستورات", f"g:{cid}:support_channel", style="success")],
+                [B("📩 ارسال تیکت", f"g:{cid}:support_ticket", style="danger")],
+                [B("↩️ تأیید و برگشت", f"g:{cid}:back", style="primary")],
+            ])
+        destinations = {
+            "support_group": ("گروه پشتیبانی", "start.support"),
+            "support_creator": ("سازنده ربات", None),
+            "support_channel": ("کانال دستورات", "start.channel"),
+            "support_ticket": ("نوشتن تیکت برای سازنده", None),
+            "contact": ("تماس با پشتیبانی", "start.support"),
+        }
+        if cmd in destinations:
+            label, key = destinations[cmd]
+            url = self.store.get(None, key) if key else SELLER
+            if cmd == "contact":
+                url = url or SELLER
+            if not url:
+                return Reply(alert=f"لینک {label} هنوز ثبت نشده است.")
+            if cmd == "support_ticket":
+                url += "?" + urlencode({"text": "سلام، برای ربات محافظ درخواست پشتیبانی دارم.\nموضوع: \nتوضیحات: "})
             try:
-                await self.engine.gw.send_message(user.id, "💬 پشتیبانی", buttons=[[{"text": "تماس با پشتیبانی", "url": url}]])
+                await self.engine.gw.send_message(user.id, f"💬 {label}",
+                                                  buttons=[[{"text": label, "url": url, "style": "primary"}]])
             except GatewayError:
                 return Reply(alert="اول در چت خصوصی ربات /start را بزن.")
-            return Reply(alert="لینک پشتیبانی در چت خصوصی‌ات فرستاده شد.")
+            return Reply(alert="دکمه در چت خصوصی‌ات فرستاده شد.")
         if cmd == "x":
             return Reply(delete_message=True)
         if cmd == "o":
