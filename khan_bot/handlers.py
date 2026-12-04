@@ -560,6 +560,12 @@ class Handlers:
             record_group_event(self.store, chat.id, member.id, "joined",
                                name=member.full_name or str(member.id), username=member.username or "",
                                timestamp=timestamp)
+            welcome_event = Event(
+                "member_join", chat.id, "group", chat.title or "", member.id,
+                member.first_name or member.full_name or "دوست", member.username,
+                message_id=m.message_id,
+            )
+            await self.engine.welcome(welcome_event)
             if actor and not actor.is_bot and actor.id != member.id:
                 record_group_event(self.store, chat.id, actor.id, "add",
                                    name=actor.full_name or str(actor.id), username=actor.username or "",
