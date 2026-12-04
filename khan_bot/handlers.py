@@ -298,9 +298,22 @@ class Handlers:
         chat, m = update.effective_chat, update.effective_message
         if chat.type == "private":
             return
-        text = (m.text or "").split(None, 1)
+        command_text = m.text or m.caption or ""
+        text = command_text.split(None, 1)
         value = value_override if value_override is not None else (text[1] if len(text) > 1 else "")
-        out = await self.gpanel.set_message(chat.id, self.actor(update.effective_user), key, value)
+        photo = None
+        replace_photo = False
+        replied = getattr(m, "reply_to_message", None)
+        if key == "welcome" and not value and replied:
+            value = replied.text or replied.caption or ""
+            photos = getattr(replied, "photo", None) or []
+            photo = photos[-1].file_id if photos else None
+            replace_photo = True
+            if not value and not photo:
+                await reply_ui(m, "روی پیام متنی یا عکس ریپلای کن و «تنظیم خوش آمد» را بفرست.")
+                return
+        out = await self.gpanel.set_message(chat.id, self.actor(update.effective_user), key, value,
+                                            photo=photo, replace_photo=replace_photo)
         await reply_ui(m, out)
 
     async def cmd_setrules(self, update, ctx):

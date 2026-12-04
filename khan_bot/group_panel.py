@@ -213,20 +213,22 @@ class GroupPanel:
             return self.screen(cid)
         return Reply(alert="دکمه معتبر نیست.")
 
-    async def set_message(self, chat_id: int, user: Actor, key: str, text: str) -> str:
+    async def set_message(self, chat_id: int, user: Actor, key: str, text: str,
+                          photo: str | None = None, replace_photo: bool = False) -> str:
         """/setrules و /setwelcome: فقط برای همین گروه، فقط اگر صاحب ربات اجازه داده باشد."""
         if key not in ("rules", "welcome"):
             return "این پیام را مدیر گروه نمی‌تواند تغییر دهد."
         if not await self._allowed(chat_id, user.id):
             return "فقط مدیران گروه می‌توانند این را تغییر دهند."
         fkey = "rules_cmd" if key == "rules" else "welcome"
-        if not self.store.feature_admin_edit(chat_id, fkey):
+        if key == "rules" and not self.store.feature_admin_edit(chat_id, fkey):
             return "صاحب ربات اجازهٔ تغییر این پیام را به مدیران گروه نداده است."
         text = (text or "").strip()
-        if not text:
+        if not text and not photo:
             return "متن را بعد از فرمان بنویسید. مثال:\n/%s متن تازه" % ("setrules" if key == "rules" else "setwelcome")
         if len(text) > 3500:
             return "متن خیلی بلند است."
         cur, _ = self.store.resolve_message(key, chat_id)
-        self.store.save_message(key, str(chat_id), text, cur.photo if cur else None, cur.buttons if cur else [], user)
+        saved_photo = photo if replace_photo else cur.photo if cur else None
+        self.store.save_message(key, str(chat_id), text, saved_photo, cur.buttons if cur else [], user)
         return "✅ ذخیره شد و فقط برای همین گروه اعمال می‌شود."
